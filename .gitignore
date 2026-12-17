@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+test-results/
+playwright-report/
+tests/e2e/parity-out/
+.DS_Store
+assets-src/
+tests/e2e/views-out/
+tests/e2e/ui-out/

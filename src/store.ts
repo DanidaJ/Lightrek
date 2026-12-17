@@ -1,0 +1,53 @@
+// One small store shared by the engine and the interface. The engine writes to it only when a
+// value changes, so React re-renders on interaction, never per frame.
+import type { Level } from '@/astro/headline';
+import type { StarFacts } from '@/astro/lookback';
+import type { Moment } from '@/lightmap';
+
+/** What the side panel (desktop) or bottom sheet (phone) shows. */
+export type Panel = 'menu' | 'find' | 'star' | 'edit' | 'about' | null;
+
+export type AppState = {
+  status: 'loading' | 'ready' | 'failed' | 'no-webgl';
+  /** The first screen: Earth turning and one question. Ends when the trip starts. */
+  opening: boolean;
+  moments: Moment[];
+  panel: Panel;
+  /** Which moment the edit view is for; equal to moments.length when adding one. */
+  editing: number;
+  /** The scale the camera is at, for the scale buttons; null until the first frame. */
+  level: Level | null;
+  trip: boolean;
+  live: boolean;
+  /** The open star's text, and whether we're standing on that star. */
+  star: (StarFacts & { visiting: boolean }) | null;
+  /** Every named star, nearest first, for the star finder. */
+  stars: { name: string; d: number }[];
+};
+
+export type Store<T> = {
+  get(): T;
+  set(patch: Partial<T>): void;
+  subscribe(listener: () => void): () => void;
+};
+
+export function createStore<T extends object>(initial: T): Store<T> {
+  let state = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    set(patch) {
+      let changed = false;
+      for (const k in patch) if (!Object.is(state[k], patch[k])) changed = true;
+      if (!changed) return;
+      state = { ...state, ...patch };
+      for (const l of listeners) l();
+    },
+    subscribe(l) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+}
+
+export type AppStore = Store<AppState>;

@@ -1,0 +1,211 @@
+/* Old Light's design tokens and the few rules utilities can't express: the map's canvas, its labels
+   (built by the engine, not React) and the safe-area helpers. Everything else is utilities in src/ui. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+/* Only React code uses utilities. The engine builds its DOM by hand, and scanning it turned words such
+   as 'ring' (a label class) into utilities that drew a box around the distance-ring labels. */
+@source "../ui";
+@source "../app";
+/* And never from prose: the credits say "ring maps", which made '.ring' a utility again. */
+@source not inline("ring");
+
+@theme static {
+  /* Only these tokens exist: Tailwind's defaults are cleared so a stray class can't bring in another colour. */
+  --*: initial;
+
+  --breakpoint-tab: 44rem;
+  --breakpoint-desk: 60rem;
+
+  /* Colour belongs to light. The interface is neutral; only moments are coloured. */
+  --color-scene: #050f13;
+  --color-panel: #0d262c;
+  /* Hover and pressed states on a panel. */
+  --color-raised: #123139;
+  /* Wells for fields. */
+  --color-sunk: #081a1f;
+  /* Dividers. Decorative, so 1.6:1 against the panel is fine. */
+  --color-line: #2b4a51;
+  /* Borders that show where a field or control is: 3.4:1 against the panel (WCAG 1.4.11). */
+  --color-edge: #557a81;
+  --color-ink: #f4efe4;
+  --color-soft: #a9bfc0;
+  /* Tertiary text: 5.8:1 against the panel. */
+  --color-faint: #86a2a4;
+  --color-label: #d5e0de;
+  --color-label-dim: #78979b;
+  --color-label-ring: #7fa3a8;
+  --color-label-body: #dfe9e4;
+  --color-moment-1: #ff7d5c;
+  --color-moment-2: #8fd3ff;
+  --color-moment-3: #f2e86d;
+  --color-moment-4: #ff9ed2;
+  --color-moment-5: #b9f0d9;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-serif: var(--font-newsreader), Georgia, serif;
+  --font-sans: var(--font-hanken), system-ui, sans-serif;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --tracking-tight: -0.012em;
+
+  /* Type scale. Headline and display grow with the viewport between a phone and a desktop. */
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.35;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.4;
+  --text-body: 1rem;
+  --text-body--line-height: 1.45;
+  --text-lead: 1.125rem;
+  --text-lead--line-height: 1.4;
+  --text-title: 1.75rem;
+  --text-title--line-height: 1.1;
+  --text-headline: clamp(1.75rem, 1.15rem + 2.4vw, 2.875rem);
+  --text-headline--line-height: 1.05;
+  --text-display: clamp(2rem, 1rem + 3.4vw, 3.75rem);
+  --text-display--line-height: 1.06;
+
+  /* Spacing: a 4 px step for padding and gaps, and named sizes for layout. */
+  --spacing: 0.25rem;
+  /* Distance from the screen's edge: tighter on phones. */
+  --spacing-edge: var(--edge);
+  /* The smallest comfortable touch target. */
+  --spacing-tap: 2.75rem;
+  /* The desktop side panel. */
+  --spacing-panel: 23.5rem;
+  /* What the side panel takes from the right of the screen, margin included. */
+  --spacing-aside: calc(var(--spacing-panel) + var(--edge));
+  /* Line length for the caption and the opening. */
+  --spacing-measure: 27rem;
+  /* Line length for the look-back sentence. */
+  --spacing-wide: 40rem;
+  /* The bottom sheet never covers more than this much of the screen. */
+  --spacing-sheet: 72dvh;
+
+  --radius-control: 0.625rem;
+  --radius-panel: 1rem;
+  --radius-full: 999px;
+
+  --ease-out: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --ease-in-out: cubic-bezier(0.6, 0, 0.3, 1);
+  --transition-duration-quick: 160ms;
+  /* Labels fading in and out as they appear, collide or leave. */
+  --transition-duration-fade: 200ms;
+  --transition-duration-calm: 320ms;
+  --transition-duration-slow: 600ms;
+
+  /* Stacking, bottom to top. */
+  --z-index-map: 0;
+  --z-index-labels: 10;
+  --z-index-chrome: 20;
+  --z-index-panel: 30;
+  --z-index-sheet: 40;
+}
+
+/* The screen margin, tighter on phones. */
+:root { --edge: 1rem; }
+@media (width >= 44rem) {
+  :root { --edge: 1.5rem; }
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { height: 100%; }
+  body {
+    background: var(--color-scene);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  ::selection { background: var(--color-edge); color: var(--color-ink); }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  }
+}
+
+@layer components {
+  /* ---- the map. Fills the dynamic viewport, so phone browser bars don't crop it. */
+  #sky { position: fixed; inset: 0; width: 100%; height: 100dvh; touch-action: none; cursor: grab; display: block; z-index: var(--z-index-map); }
+  #sky:active { cursor: grabbing; }
+
+  /* ---- labels. A dark halo (never a light glow) keeps them readable over bright galaxy arms; labels on the
+     galaxy itself also get a faint backing. They fade rather than pop as they appear, collide or leave. */
+  #tags { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: var(--z-index-labels); }
+  .tag {
+    position: absolute; left: 0; top: 0; white-space: nowrap;
+    font: italic var(--font-weight-normal) 0.9375rem/1.15 var(--font-serif);
+    color: var(--color-label);
+    text-shadow: 0 0 2px var(--color-scene), 0 0 6px var(--color-scene), 0 0 12px var(--color-scene);
+    opacity: 0;
+    transition: opacity var(--transition-duration-fade) var(--ease-out);
+    will-change: transform, opacity;
+  }
+  .tag.on { opacity: 1; }
+  .tag.dim { color: var(--color-label-dim); }
+  .tag.me { font: var(--font-weight-semibold) var(--text-small)/1.2 var(--font-sans); color: var(--c); }
+  .tag.me img { display: block; width: 4rem; height: 4rem; object-fit: cover; border-radius: var(--radius-full); border: 2px solid var(--c); margin-bottom: 0.375rem; }
+  .tag.pick { color: var(--color-ink); font-size: var(--text-lead); }
+  .tag.ring { font: var(--font-weight-medium) var(--text-caption)/1 var(--font-sans); color: var(--color-label-ring); }
+  .tag.body { font: var(--font-weight-medium) 0.9375rem/1.15 var(--font-sans); color: var(--color-label-body); }
+  .tag.far {
+    padding: 0.125rem 0.4375rem; border-radius: var(--radius-full); text-shadow: none;
+    background: color-mix(in oklab, var(--color-scene) 62%, transparent);
+  }
+  /* "You are here": neutral, with a dot in the birthday's colour for the light. */
+  .tag.here {
+    display: flex; align-items: center; gap: 0.4375rem;
+    font: var(--font-weight-semibold) var(--text-small)/1 var(--font-sans); color: var(--color-ink);
+    padding: 0.375rem 0.625rem 0.375rem 0.5rem; border-radius: var(--radius-full); text-shadow: none;
+    background: color-mix(in oklab, var(--color-scene) 78%, transparent); border: 1px solid var(--color-line);
+  }
+  .tag.here::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--color-moment-1); }
+
+  /* Where each interface block sits, for the map's layout: the engine reads --dock (set with the dock-*
+     utilities below) to find the free space to centre in, and keeps labels off every [data-occlude]. */
+  [data-occlude] { --dock: none; }
+
+  /* A soft dark halo for words set straight on the map. */
+  .on-sky { text-shadow: 0 0 2px var(--color-scene), 0 0 10px var(--color-scene), 0 0 24px var(--color-scene); }
+
+  /* The time slider: a thin neutral track and a solid thumb. */
+  .scrub { appearance: none; background: transparent; height: var(--spacing-tap); cursor: pointer; }
+  .scrub::-webkit-slider-runnable-track { height: 2px; background: var(--color-edge); border-radius: var(--radius-full); }
+  .scrub::-moz-range-track { height: 2px; background: var(--color-edge); border-radius: var(--radius-full); }
+  .scrub::-webkit-slider-thumb {
+    appearance: none; width: 1.125rem; height: 1.125rem; margin-top: -0.5rem; border-radius: var(--radius-full);
+    background: var(--color-ink); border: 3px solid var(--color-panel);
+  }
+  .scrub::-moz-range-thumb { width: 0.75rem; height: 0.75rem; border-radius: var(--radius-full); background: var(--color-ink); border: 3px solid var(--color-panel); }
+
+  /* Scrollable panel content without a visible bar on touch screens. */
+  .quiet-scroll { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--color-line) transparent; }
+}
+
+/* Safe areas: nothing sits under a notch, a rounded corner or the home bar. */
+@utility pt-safe { padding-top: max(var(--spacing-edge), env(safe-area-inset-top)); }
+@utility pb-safe { padding-bottom: max(var(--spacing-edge), env(safe-area-inset-bottom)); }
+@utility pl-safe { padding-left: max(var(--spacing-edge), env(safe-area-inset-left)); }
+@utility pr-safe { padding-right: max(var(--spacing-edge), env(safe-area-inset-right)); }
+@utility px-safe {
+  padding-left: max(var(--spacing-edge), env(safe-area-inset-left));
+  padding-right: max(var(--spacing-edge), env(safe-area-inset-right));
+}
+/* The sheet's own bottom padding: content clears the home bar. */
+@utility pb-home { padding-bottom: max(calc(var(--spacing) * 4), env(safe-area-inset-bottom)); }
+@utility h-screen-d { height: 100dvh; }
+@utility max-h-sheet { max-height: min(var(--spacing-sheet), calc(100dvh - env(safe-area-inset-top) - var(--spacing-edge) * 2)); }
+@utility dock-none { --dock: none; }
+@utility dock-top { --dock: top; }
+@utility dock-bottom { --dock: bottom; }
+@utility dock-left { --dock: left; }
+@utility dock-right { --dock: right; }
+@utility tabular { font-variant-numeric: tabular-nums; }
