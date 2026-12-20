@@ -75,7 +75,6 @@ export class SolarSystem {
   private readonly oort: Points<BufferGeometry, PointsMaterial>;
   private readonly ringTex = { value: saturnRings() as Texture };
   private moonAt = 0;
-  private readonly t0 = performance.now();
   private readonly s = V();
   private readonly e = V();
   private readonly earthW = V();
@@ -262,7 +261,7 @@ export class SolarSystem {
       u.uS!.value = sunR * 5 * k;
       u.uD!.value = 0.2;
       u.uA!.value = body;
-      u.uTime!.value = ((performance.now() - this.t0) / 1000) % 10000;
+      u.uTime!.value = w.clock % 10000;
     }
 
     for (const o of this.orbits) {

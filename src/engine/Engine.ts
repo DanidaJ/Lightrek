@@ -1,7 +1,8 @@
 import { Color, RepeatWrapping, SRGBColorSpace, TextureLoader, WebGLRenderer, type Texture } from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { FULL, Pace, due, nap } from './Pace';
 import { Pipeline } from './Pipeline';
-import { FrameMonitor, lowerTier, pickTier, type Tier } from './Quality';
+import { FrameMonitor, bestTier, fitTier, forcedTier, lowerTier, settleTier, type Tier } from './Quality';
 import { dateTime, shortMonthYear } from '@/astro/dates';
 import { ageAt, film } from '@/astro/film';
 import { headline, levelAt, lineKey, tripHeadline, type Level } from '@/astro/headline';
@@ -49,6 +50,12 @@ const DIM = 320;
 const RUN_ON = 1200;
 /** A gap between frames longer than this (ms) means the page was hidden: the trip waits rather than skipping ahead. */
 const GAP = 250;
+/** While the map is still, the caption goes on counting this often (ms). */
+const COUNT = 100;
+/** Near home the real sky turns, very slowly: a still map is drawn afresh this often (ms) so it keeps up. */
+const REFRESH = 2000;
+/** Further out than this (light-years) everything drawn has soft edges of its own, so smoothing the whole screen adds nothing. */
+const SMOOTH = 4000;
 
 export class NoWebGLError extends Error {}
 
@@ -77,6 +84,8 @@ export class Engine {
   private readonly gl: WebGLRenderer;
   private readonly pipeline: Pipeline;
   private tier: Tier;
+  /** What the device took to draw the cloud, in ms per million pixels; 0 until it has been timed. */
+  timed = 0;
   /** Share of the tier's pixel ratio in use; the frame monitor lowers it if frames run slow. */
   private dprScale = 1;
   private readonly monitor = new FrameMonitor();
@@ -104,14 +113,28 @@ export class Engine {
   private steer = true;
   /** Slow idle turn. */
   private spin: number;
+  /** When the last frame was drawn, and the view it drew. */
   private prev = 0;
+  private readonly was = { D: 1, th: 0, ph: 0, base: V() };
+  /** How fast the view is moving: radians, or powers of e in scale, a second. */
+  private speed = 0;
+  private readonly pace = new Pace();
+  /** The loop is running: not before the first picture, and never in tests that draw each frame themselves. */
+  private running = false;
+  /** The next frame asked for, or the timer that will ask for it, or neither while the page is hidden. */
   private raf = 0;
+  private timer = 0;
+  /** Nothing is being drawn: the picture on screen is still right. */
+  private resting = false;
+  /** Draw at the next chance, whatever the pace. */
+  private fresh = false;
+  /** The last refresh of the screen had a frame drawn for it, so the time since then says how long a frame takes. */
+  private drew = false;
   private said = '';
   private shown = '';
   private galaxyQueued = false;
-  /** The opening screen: Earth turning, nothing else. `openAt` is when it began, on both clocks. */
+  /** The opening screen: Earth turning, nothing else. */
   private intro = false;
-  private openAt = [0, 0];
   private disposed = false;
   private readonly cleanup: (() => void)[] = [];
 
@@ -123,7 +146,7 @@ export class Engine {
     }
     this.ktx = new KTX2Loader().setTranscoderPath(ASSETS.transcoder).detectSupport(this.gl);
     const w = this.w;
-    this.tier = pickTier();
+    this.tier = forcedTier() ?? bestTier();
     w.tier = this.tier;
     this.pipeline = new Pipeline(this.gl, w.scene, w.cam, this.tier);
     w.scene.background = new Color('#050f13');
@@ -187,19 +210,22 @@ export class Engine {
     w.named = w.stars.filter((s) => s.name);
     this.earth.setTextures(dayA, null);
     // Clouds and city lights follow at once; they aren't needed for the very first frame.
-    this.earthB = this.texture(ASSETS.earthB('2k'), true).then((b) => this.earth.setTextures(dayA, b));
+    this.earthB = this.texture(ASSETS.earthB('2k'), true).then((b) => {
+      this.earth.setTextures(dayA, b);
+      this.wake();
+    });
     // Both halves of a few binaries share a name (p Eridani); the finder lists each name once, the nearer.
     const names = new Map<string, number>();
     for (const s of w.named) if (!names.has(s.name)) names.set(s.name, s.d);
     this.store.set({ stars: [...names].map(([name, d]) => ({ name, d })).sort((a, b) => a.d - b.d) });
     this.setMoments(map?.moments ?? []);
     // Lay out again whenever the window or an interface block changes size, or a block comes or goes.
-    const ro = new ResizeObserver(() => this.layout());
+    const ro = new ResizeObserver(() => this.refit());
     const watch = () => {
       ro.disconnect();
       ro.observe(document.body);
       for (const e of this.dom.live.occluders) ro.observe(e);
-      this.layout();
+      this.refit();
     };
     this.dom.live.onOccluders = watch;
     watch();
@@ -210,14 +236,16 @@ export class Engine {
     document.fonts?.ready.then(() => {
       if (this.disposed) return;
       this.labels.remeasure();
-      this.layout();
+      this.refit();
     });
     this.bindInput();
+    this.bindPace();
     this.rig.view.D = this.rig.levelD('earth');
     this.store.set({ status: 'ready' });
     if (this.store.get().opening || !w.moments.length) this.opening();
     else this.start();
-    if (!(window as { __hold?: boolean }).__hold) this.raf = requestAnimationFrame(this.loop);
+    this.running = !(window as { __hold?: boolean }).__hold;
+    this.wake();
   }
 
   private earthB: Promise<void> = Promise.resolve();
@@ -232,17 +260,20 @@ export class Engine {
   }
 
   /**
-   * The galaxy is the heaviest thing on the page, so it loads only once Earth is on screen. Then
-   * the planets' maps, then (on capable devices) Earth at 4K, swapped in when ready.
+   * The galaxy is the heaviest thing on the page, so it loads only once Earth is on screen, and the
+   * device has been timed to see which version it should have. Then the planets' maps, then (on capable devices) Earth at 4K, swapped in when ready.
    */
   private loadGalaxy(): void {
     if (this.galaxyQueued) return;
     this.galaxyQueued = true;
     const go = async () => {
       try {
+        await this.tune();
+        if (this.disposed) return;
         const [map, img] = await Promise.all([this.texture(ASSETS.galaxy(this.tier.galaxy)), image(ASSETS.galaxyPoints)]);
         if (this.disposed) return;
         this.galaxy.build(map, img);
+        this.wake();
         (window as { __gal?: number }).__gal = 1;
         await this.loadDetail();
       } catch (err) {
@@ -253,6 +284,24 @@ export class Engine {
     else setTimeout(() => void go(), 0);
   }
 
+  /** Time the device and settle its tier, which only ever goes down from the first guess. */
+  private async tune(): Promise<void> {
+    if (forcedTier()) return;
+    const best = this.tier, { W, H } = this.w;
+    const { tier, speed } = await settleTier(best, async () => (this.disposed ? 0 : this.galaxy.time(this.gl)), (s) => fitTier(best, s, W, H, devicePixelRatio || 1));
+    if (this.disposed) return;
+    this.timed = speed;
+    this.setTier(tier);
+  }
+
+  private setTier(t: Tier): void {
+    if (t === this.tier) return;
+    this.tier = t;
+    this.w.tier = t;
+    if (!t.msaa) this.pipeline.plain();
+    this.refit();
+  }
+
   private async loadDetail(): Promise<void> {
     const maps = await Promise.all(BODY_MAPS.map((n) => this.texture(ASSETS.body(n))));
     if (this.disposed) return;
@@ -261,11 +310,13 @@ export class Engine {
     ring.colorSpace = SRGBColorSpace;
     this.owned.push(ring);
     this.solar.setRingMap(ring);
+    this.wake();
     if (this.tier.earth === '4k') {
       await this.earthB;
       const [a, b] = await Promise.all([this.texture(ASSETS.earthA('4k'), true), this.texture(ASSETS.earthB('4k'), true)]);
       if (this.disposed) return;
       this.earth.setTextures(a, b);
+      this.wake();
     }
     (window as { __tex?: number }).__tex = 1;
   }
@@ -282,6 +333,7 @@ export class Engine {
     this.w.t = t;
     this.w.live = live;
     this.store.set({ live });
+    this.wake();
   }
 
   setMoments(moments: readonly Moment[]): void {
@@ -292,21 +344,25 @@ export class Engine {
     this.marks = w.times.length ? passes(w.times[0]!, w.named) : [];
     this.shown = '';
     this.said = '';
+    this.wake();
   }
 
   /**
    * Measure the interface and centre the map in the space it leaves. Each block says which edge it
    * sits against with its CSS --dock, so the rules live with the layout, per breakpoint. A block that
    * is sliding in counts where it will come to rest, so the map eases there alongside it.
+   * Returns true if the canvas changed size, which clears it.
    */
-  layout(): void {
-    const w = this.w;
+  layout(): boolean {
+    const w = this.w, cv = this.dom.canvas, was = cv.width + 'x' + cv.height;
     w.W = innerWidth;
     w.H = innerHeight;
     w.dpr = Math.max(1, Math.min(devicePixelRatio || 1, this.tier.dprMax) * this.dprScale);
-    this.gl.setPixelRatio(w.dpr);
+    if (this.gl.getPixelRatio() !== w.dpr) this.gl.setPixelRatio(w.dpr);
     this.pipeline.setSize(w.W, w.H);
     this.galaxy.setSize(w.W * w.dpr, w.H * w.dpr);
+    // Drawn at fewer pixels than the screen has, a star is spread wider and its middle dims: make up for it.
+    this.stars.gain = (Math.min(devicePixelRatio || 1, 2) / w.dpr) ** 0.8;
     this.stars.u.uP.value = w.dpr * Math.max(0.85, Math.min(1.15, w.H / 800));
     let l = 0, t = 0, r = w.W, b = w.H;
     for (const e of this.dom.live.occluders) {
@@ -327,6 +383,17 @@ export class Engine {
     }
     r = Math.max(r, l + 120);
     this.rig.setWant({ w: r - l, h: Math.max(120, b - t), x: (l + r) / 2 - w.W / 2, y: (t + b) / 2 - w.H / 2 });
+    return cv.width + 'x' + cv.height !== was;
+  }
+
+  /** Lay out again, and draw whatever that changed. */
+  private refit(): void {
+    const { x, y, w, h } = this.rig.want, cleared = this.layout(), to = this.rig.want;
+    // Resizing the canvas cleared it: draw again before the screen shows it empty.
+    if (cleared && this.running) this.frame(performance.now());
+    // A caption growing by a digit moves nothing; only its labels need another look.
+    if (cleared || x !== to.x || y !== to.y || w !== to.w || h !== to.h) this.wake();
+    else this.look();
   }
 
   private sky(): void {
@@ -347,6 +414,7 @@ export class Engine {
     this.sky();
     const angle = l === 'earth' ? this.sunny() : l === 'solar' ? { th: GAL_TH, ph: 1 } : { th: GAL_TH, ph: 1.12 };
     this.rig.go({ base: V(), D: this.rig.levelD(l), ...angle }, ms, steady);
+    this.wake();
   }
 
   /** The opening screen: Earth turning slowly in sunlight, waiting for a birthday. */
@@ -357,7 +425,6 @@ export class Engine {
     w.picked = null;
     w.visiting = false;
     this.setTime(Date.now(), false);
-    this.openAt = [performance.now(), w.t];
     this.rig.fly = null;
     this.rig.drop();
     this.spin = 0;
@@ -531,6 +598,7 @@ export class Engine {
       th: Math.atan2(d.x, d.z) + 0.2 * Math.min(1, w.free.w / 560),
       ph: Math.max(0.25, Math.min(2.9, Math.acos(d.y) - 0.16)),
     });
+    this.wake();
   }
 
   gotoStar(name: string): void {
@@ -577,7 +645,11 @@ export class Engine {
   private bindInput(): void {
     const sky = this.dom.canvas, pts = new Map<number, [number, number]>();
     let moved = 0, pinch = 0;
-    const on = <K extends keyof HTMLElementEventMap>(type: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => {
+    const on = <K extends keyof HTMLElementEventMap>(type: K, act: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => {
+      const f = (e: HTMLElementEventMap[K]) => {
+        act(e);
+        if (this.rig.hand.on) this.go();
+      };
       sky.addEventListener(type, f, o);
       this.cleanup.push(() => sky.removeEventListener(type, f, o));
     };
@@ -663,12 +735,105 @@ export class Engine {
 
   // ---------------------------------------------------------------- the frame
 
-  private readonly loop = (now: number): void => {
-    if (this.disposed) return;
-    if (this.prev && this.monitor.tick(now - this.prev)) this.cheaper();
-    this.frame(now);
+  /** Notice people coming and going: the idle motion runs while someone is there, and nothing runs while the page is hidden. */
+  private bindPace(): void {
+    const on = (t: EventTarget, type: string, f: () => void) => {
+      t.addEventListener(type, f, { passive: true, capture: true });
+      this.cleanup.push(() => t.removeEventListener(type, f, { capture: true }));
+    };
+    const here = () => {
+      this.pace.attend();
+      if (this.pace.drift < 1) this.look(); // the idle motion had stopped: start it again
+    };
+    for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'focus']) on(window, type, here);
+    on(document, 'visibilitychange', () => {
+      if (document.hidden) this.sleep();
+      else this.wake();
+    });
+    this.cleanup.push(this.store.subscribe(() => this.wake()));
+  }
+
+  /** Something changed: draw at the full rate for a moment, starting with the next refresh. */
+  private wake(): void {
+    this.pace.wake(performance.now());
+    this.go();
+  }
+
+  /** Ask for the next frame now rather than when the pace would have. */
+  private go(): void {
+    if (!this.running || this.raf || this.disposed || document.hidden) return;
+    clearTimeout(this.timer);
+    this.timer = 0;
+    this.resting = false;
     this.raf = requestAnimationFrame(this.loop);
+  }
+
+  /** If the map is resting, draw it once, to see whether anything moves now. */
+  private look(): void {
+    if (!this.resting) return;
+    this.fresh = true;
+    this.go();
+  }
+
+  private sleep(): void {
+    cancelAnimationFrame(this.raf);
+    clearTimeout(this.timer);
+    this.raf = this.timer = 0;
+    this.drew = false;
+  }
+
+  /** Frames a second the map needs just now. */
+  private fps(now: number): number {
+    const { rig } = this;
+    return this.pace.fps(now, {
+      busy: !!this.trip || !!this.run || !!rig.fly || rig.hand.on || rig.unsettled() || this.galaxy.refining,
+      speed: this.speed,
+      turning: this.intro,
+      shimmer: this.shells.film || this.w.sol,
+    });
+  }
+
+  private readonly loop = (now: number): void => {
+    this.raf = 0;
+    if (this.disposed) return;
+    const draw = this.fresh || due(now - this.prev, this.fps(now));
+    if (draw) {
+      if (this.drew && this.monitor.tick(now - this.prev)) this.cheaper();
+      this.fresh = false;
+      this.frame(now);
+    }
+    this.drew = draw;
+    const fps = this.fps(now);
+    if (fps === 0) this.rest();
+    else {
+      const ms = nap(performance.now() - this.prev, fps);
+      if (ms < 4) this.go();
+      else this.later(() => this.go(), ms);
+    }
   };
+
+  /** A timer instead of a frame: the screen isn't asked to refresh meanwhile. */
+  private later(f: () => void, ms: number): void {
+    this.drew = false;
+    this.timer = window.setTimeout(() => {
+      this.timer = 0;
+      f();
+    }, ms);
+  }
+
+  /** The map is a still picture: leave it on screen, and only keep the caption counting. */
+  private rest(): void {
+    this.pace.rest();
+    this.resting = true;
+    this.later(() => {
+      const { w } = this, now = performance.now();
+      if (w.live) w.t = Date.now();
+      const moved = this.rig.view.D !== this.was.D || this.rig.view.th !== this.was.th || this.rig.view.ph !== this.was.ph;
+      if (moved || (w.live && w.sol && now - this.prev > REFRESH)) this.look();
+      else this.words(now);
+      if (!this.raf) this.rest();
+    }, COUNT);
+  }
 
   /** Frames are running slow: lower the pixel ratio, then the tier. */
   private cheaper(): void {
@@ -677,20 +842,21 @@ export class Engine {
       this.dprScale = Math.max(0.6, this.dprScale - 0.15);
     } else {
       const t = lowerTier(this.tier);
-      if (!t) return;
-      this.tier = t;
-      this.w.tier = t;
-      this.pipeline.setMultisampling(t.msaa);
+      if (t) this.setTier(t);
+      return;
     }
     this.layout();
   }
 
   frame(now: number): void {
-    const { w, rig } = this;
+    const { w, rig, pace } = this;
     const v = rig.view;
     const gap = now - this.prev;
     const dt = Math.max(0, Math.min(0.05, gap / 1000));
     this.prev = now;
+    const shown = Math.max(0, Math.min(0.1, gap / 1000)); // the slowest pace is 10 a second
+    w.clock += shown;
+    pace.step(shown);
     if (gap > GAP) {
       if (this.trip) this.trip.t0 += gap;
       if (rig.fly && this.trip) rig.fly.t0 += gap;
@@ -699,7 +865,7 @@ export class Engine {
     if (this.trip) {
       if (!ride(this.trip, now, dt, w, rig, this.steer)) this.endTrip();
       else this.cues(this.trip, now);
-    } else if (this.intro) w.t = this.openAt[1]! + (now - this.openAt[0]!) * LAPSE;
+    } else if (this.intro) w.t += dt * 1000 * LAPSE * pace.drift;
     else if (w.live) w.t = Date.now();
     this.runOn(now);
     if (rig.fly) rig.step(now);
@@ -708,12 +874,19 @@ export class Engine {
     else if (this.intro && !rig.hand.on) v.D *= (rig.levelD('earth') / v.D) ** Math.min(1, dt * 4);
     rig.follow(dt);
     if (!rig.fly && !this.trip && !w.visiting && !rig.hand.on) {
-      if (this.spin && v.D < 6000) v.th += dt * 0.018;
+      const k = dt * pace.drift;
+      if (this.spin && v.D < 6000) v.th += k * 0.018;
       if (this.steer && v.D > 6000) {
-        v.th += turn(v.th, GAL_TH) * dt * 0.5 * shift(v.D);
-        v.ph += (1.12 - v.ph) * dt * 0.5;
+        v.th += turn(v.th, GAL_TH) * k * 0.5 * shift(v.D);
+        v.ph += (1.12 - v.ph) * k * 0.5;
       }
     }
+    const { was } = this;
+    if (dt) this.speed = (Math.abs(v.th - was.th) + Math.abs(v.ph - was.ph) + Math.abs(Math.log(v.D / was.D)) + v.base.distanceTo(was.base) / v.D) / dt;
+    was.D = v.D;
+    was.th = v.th;
+    was.ph = v.ph;
+    was.base.copy(v.base);
     rig.place();
     w.D = v.D;
     w.L = lg(v.D);
@@ -730,6 +903,7 @@ export class Engine {
     this.stars.update();
     this.galaxy.update();
     this.galaxy.render(this.gl);
+    this.pipeline.smooth(v.D < SMOOTH);
     this.pipeline.render(dt);
     this.labels.draw();
     this.words(now);
@@ -795,6 +969,7 @@ export class Engine {
 
   /** Finish easing the framing at once, for screenshots: any flight, the free area, and the scale that follows it. */
   settle(): void {
+    this.wake();
     const v = this.rig.view;
     if (!this.trip) this.rig.land();
     this.rig.settle();
@@ -819,12 +994,13 @@ export class Engine {
     this.spin = 0;
     this.steer = false;
     this.auto = false;
+    this.wake();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    cancelAnimationFrame(this.raf);
+    this.sleep();
     clearTimeout(this.dim);
     for (const f of this.cleanup) f();
     this.w.scene.traverse((o) => {

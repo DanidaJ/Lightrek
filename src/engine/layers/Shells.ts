@@ -17,7 +17,8 @@ export class Shells {
   private readonly meshes: Mesh<SphereGeometry, ShaderMaterial>[];
   /** Per moment: brighter colours (yellow, mint) are turned down so none outshines the birthday. */
   private readonly weight: number[];
-  private readonly t0 = performance.now();
+  /** A shell is large enough on screen for the shimmer of its film to show. */
+  film = false;
 
   constructor(private readonly w: World) {
     const geo = new SphereGeometry(1, 128, 96);
@@ -42,7 +43,8 @@ export class Shells {
   }
 
   update(): void {
-    const w = this.w, time = ((performance.now() - this.t0) / 1000) % 10000;
+    const w = this.w;
+    this.film = false;
     this.meshes.forEach((s, i) => {
       const r = i < w.times.length ? w.R(i) : -9;
       const f = r * w.inv;
@@ -55,7 +57,8 @@ export class Shells {
       u.k!.value = this.weight[i]! * (1 - ss(4, 25, f));
       u.uFloor!.value = 0.05 + 0.4 * ss(2, 10, f);
       u.uFilm!.value = 1 - ss(1.5, 8, f);
-      u.uTime!.value = time;
+      u.uTime!.value = w.clock % 10000;
+      this.film ||= f > 0.04;
     });
   }
 }

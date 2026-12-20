@@ -43,6 +43,8 @@ export class World {
   /** The instant shown, and whether it follows the real clock. */
   t = Date.now();
   live = true;
+  /** Seconds of picture drawn so far: the clock the shimmer of the light runs on. It waits while nothing is drawn. */
+  clock = 0;
   moments: Moment[] = [];
   times: number[] = [];
   /** Shell radii in light-years, read by the star shader; −9 for no shell. */

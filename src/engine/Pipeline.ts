@@ -40,6 +40,7 @@ export class Pipeline {
     gl.toneMapping = NoToneMapping;
     gl.outputColorSpace = SRGBColorSpace;
     this.composer = new EffectComposer(gl, { frameBufferType: HalfFloatType, multisampling: tier.msaa });
+    this.composer.outputBuffer.samples = 0;
     this.composer.addPass(new RenderPass(scene, cam));
     this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1, luminanceSmoothing: 0.25, intensity: 0.6, radius: 0.7, levels: 7 });
     const pass = new EffectPass(cam, this.bloom, new NeutralToneMapping());
@@ -47,8 +48,25 @@ export class Pipeline {
     this.composer.addPass(pass);
   }
 
-  setMultisampling(n: number): void {
-    this.composer.multisampling = n;
+  /**
+   * Draw the scene with smoothed edges, or without, which is much cheaper where many faint points overlap.
+   * The composer keeps two buffers but draws the scene into the first and the effects straight to the
+   * screen, so the second is free to be the plain one, and changing over is only a swap.
+   */
+  smooth(on: boolean): void {
+    const c = this.composer, { inputBuffer: a, outputBuffer: b } = c;
+    if (a.samples === b.samples || a.samples > 0 === on) return;
+    c.inputBuffer = b;
+    c.outputBuffer = a;
+  }
+
+  /** Give up smoothed edges for good, and the memory they take. */
+  plain(): void {
+    for (const b of [this.composer.inputBuffer, this.composer.outputBuffer]) {
+      if (!b.samples) continue;
+      b.samples = 0;
+      b.dispose();
+    }
   }
 
   setSize(w: number, h: number): void {

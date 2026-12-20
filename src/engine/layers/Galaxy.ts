@@ -1,6 +1,6 @@
 import {
-  HalfFloatType, LinearFilter, Matrix3, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial,
-  WebGLRenderTarget, type Texture, type WebGLRenderer,
+  DataTexture, HalfFloatType, LinearFilter, Matrix3, Matrix4, Mesh, NormalBlending, OrthographicCamera, PerspectiveCamera, PlaneGeometry,
+  Scene, ShaderMaterial, WebGLRenderTarget, type Texture, type WebGLRenderer,
 } from 'three';
 import { GX, GY, GZ, gal, rd } from '@/astro/frames';
 import { lg, mix, ss } from '@/astro/math';
@@ -13,6 +13,10 @@ import { cloud, type Stars } from './Stars';
 
 /** The face-on map stores linear light divided by this (scripts/galaxy.ts). */
 const EMAX = 3;
+/** Passes averaged into the cloud once the view is still. Each starts its steps a little further on, so the grain averages out. */
+const PASSES = 8;
+/** For timing the device: the side of the picture drawn (pixels), how long to time (ms), and the most times to draw it. */
+const TRIAL = 512, TRIAL_MS = 4, TRIAL_MAX = 16;
 /** A direction in the scene frame → galactic (X, Y, Z), as in `gal()`. */
 const TO_GAL = new Matrix3().set(GY.x, GY.y, GY.z, -GX.x, -GX.y, -GX.z, GZ.x, GZ.y, GZ.z);
 
@@ -34,9 +38,9 @@ export class Galaxy {
   /** The field of stars around the Sun. */
   private readonly uf;
   private readonly vol = {
-    uMap: { value: null as Texture | null }, uCam: { value: V() }, uProjInv: { value: null as unknown },
+    uMap: { value: null as Texture | null }, uCam: { value: V() }, uProjInv: { value: null as unknown as Matrix4 },
     uRot: { value: new Matrix3() }, uN: { value: 48 }, uNear: { value: 0.01 }, uPix: { value: 0.001 },
-    uGain: { value: 0.9 }, uDust: { value: 5 }, uEmax: { value: EMAX }, uRes: { value: 0 },
+    uGain: { value: 0.9 }, uDust: { value: 5 }, uEmax: { value: EMAX }, uRes: { value: 0 }, uJit: { value: 0 }, uW: { value: 1 },
   };
   private readonly show = { uV: { value: null as Texture | null }, uA: { value: 0 } };
   private readonly rt = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
@@ -44,6 +48,9 @@ export class Galaxy {
   private readonly volCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly volMesh: Mesh<PlaneGeometry, ShaderMaterial>;
+  /** The view the cloud was last drawn for, and how many passes have been averaged since it came to rest. */
+  private readonly key = new Float64Array(33);
+  private passes = 0;
   private built = false;
   private readonly cam = V();
 
@@ -53,7 +60,7 @@ export class Galaxy {
     this.vol.uProjInv.value = w.cam.projectionMatrixInverse;
     this.show.uV.value = this.rt.texture;
     const plane = new PlaneGeometry(2, 2);
-    this.volMesh = new Mesh(plane, new ShaderMaterial({ uniforms: this.vol, vertexShader: VOLUME_VERT, fragmentShader: VOLUME_FRAG, blending: NoBlending, depthTest: false, depthWrite: false }));
+    this.volMesh = new Mesh(plane, new ShaderMaterial({ uniforms: this.vol, vertexShader: VOLUME_VERT, fragmentShader: VOLUME_FRAG, transparent: true, blending: NormalBlending, depthTest: false, depthWrite: false }));
     this.volMesh.frustumCulled = false;
     this.volScene.add(this.volMesh);
     this.quad = new Mesh(plane, new ShaderMaterial({ ...ADD, uniforms: this.show, vertexShader: VOLUME_SHOW_VERT, fragmentShader: VOLUME_SHOW_FRAG, depthTest: false }));
@@ -67,10 +74,16 @@ export class Galaxy {
     return this.built;
   }
 
+  /** The view has come to rest, but the cloud's picture is still getting finer. */
+  get refining(): boolean {
+    return this.quad.visible && this.passes < PASSES;
+  }
+
   /** `map`: the face-on map (KTX2). `img`: a small picture of the whole galaxy's light, to scatter stars by. */
   build(map: Texture, img: HTMLImageElement): void {
     const w = this.w;
     this.vol.uMap.value = map;
+    this.key[0] = NaN;
 
     const S = img.width, cv = document.createElement('canvas');
     cv.width = cv.height = S;
@@ -151,6 +164,55 @@ export class Galaxy {
     this.built = true;
   }
 
+  /**
+   * How long this device takes to draw the cloud, in ms per million pixels at the high tier's steps. Draws
+   * a small fixed view of it, over a plain grey map, off screen. Compiling the shader for this also means
+   * the trip doesn't have to stop for it later.
+   */
+  async time(gl: WebGLRenderer): Promise<number> {
+    const into = <T>(rt: WebGLRenderTarget, f: () => T): T => {
+      const prev = gl.getRenderTarget();
+      gl.setRenderTarget(rt);
+      try {
+        return f();
+      } finally {
+        gl.setRenderTarget(prev);
+      }
+    };
+    await into(this.rt, () => gl.compileAsync(this.volScene, this.volCam));
+    // From 10,000 light-years above the disc on our side of it, looking in across it: near the costliest view there is.
+    const cam = new PerspectiveCamera(45, 1);
+    cam.position.set(0, 13, 3);
+    cam.up.set(0, 0, 1);
+    cam.lookAt(0, 4, 0);
+    cam.updateMatrixWorld();
+    const map = new DataTexture(new Uint8Array([90, 90, 100, 60]), 1, 1);
+    map.needsUpdate = true;
+    const rt = new WebGLRenderTarget(TRIAL, TRIAL, { type: HalfFloatType, depthBuffer: false });
+    const mat = this.volMesh.material.clone();
+    Object.assign(mat.uniforms, {
+      uMap: { value: map }, uCam: { value: cam.position }, uRot: { value: new Matrix3().setFromMatrix4(cam.matrixWorld) },
+      uProjInv: { value: cam.projectionMatrixInverse }, uN: { value: 48 }, uNear: { value: 0.06 }, uRes: { value: 0 }, uPix: { value: 0.0008 }, uW: { value: 0.5 },
+    });
+    const scene = new Scene().add(new Mesh(this.volMesh.geometry, mat)), px = new Uint16Array(4);
+    /** Draw it n times and wait for the last. */
+    const draw = (n: number) => {
+      const t = performance.now();
+      into(rt, () => {
+        for (let i = 0; i < n; i++) gl.render(scene, this.volCam);
+      });
+      gl.readRenderTargetPixels(rt, 0, 0, 1, 1, px);
+      return performance.now() - t;
+    };
+    draw(1); // uploads, and wakes the graphics up
+    let n = 1, ms = draw(n);
+    while (ms < TRIAL_MS && n < TRIAL_MAX) ms = draw((n *= 2));
+    rt.dispose();
+    map.dispose();
+    mat.dispose();
+    return ms / n / (TRIAL ** 2 / 1e6);
+  }
+
   /** The volume's own target, a share of the drawing buffer. */
   setSize(width: number, height: number): void {
     const s = this.w.tier.volumeScale;
@@ -171,7 +233,10 @@ export class Galaxy {
     this.quad.visible = this.built && this.show.uA.value > 0.001;
   }
 
-  /** Ray-march the volume into its target; the scene then adds it behind everything else. */
+  /**
+   * Ray-march the volume into its target; the scene then adds it behind everything else. The picture is
+   * kept for as long as the view is the same, and made finer over the first few frames.
+   */
   render(gl: WebGLRenderer): void {
     if (!this.quad.visible) return;
     const { w, vol } = this;
@@ -182,10 +247,31 @@ export class Galaxy {
     // Light within about D of the camera is drawn as the field of stars, not as glow.
     vol.uRes.value = ((1.2 * w.D) / GAL) * (1 - ss(lg(8000), lg(50000), w.L));
     vol.uPix.value = (2 * Math.tan((w.cam.fov * Math.PI) / 360)) / this.rt.height;
+    if (this.moved()) this.passes = 0;
+    if (this.passes >= PASSES) return;
+    vol.uJit.value = this.passes * 0.61803399;
+    vol.uW.value = 1 / ++this.passes;
     const prev = gl.getRenderTarget();
     gl.setRenderTarget(this.rt);
     gl.render(this.volScene, this.volCam);
     gl.setRenderTarget(prev);
+  }
+
+  /** Whether anything the cloud's picture depends on has changed since it was last drawn. */
+  private moved(): boolean {
+    const { vol, key, rt } = this, c = vol.uCam.value;
+    let i = 0, changed = false;
+    const see = (v: number) => {
+      if (key[i] !== v) {
+        key[i] = v;
+        changed = true;
+      }
+      i++;
+    };
+    for (const v of [c.x, c.y, c.z, vol.uN.value, vol.uNear.value, vol.uRes.value, rt.width, rt.height]) see(v);
+    for (const v of vol.uRot.value.elements) see(v);
+    for (const v of vol.uProjInv.value.elements) see(v);
+    return changed;
   }
 
   dispose(): void {

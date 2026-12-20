@@ -28,6 +28,9 @@ export class Stars {
     uR: { value: null as unknown as Float32Array }, uC: { value: [] as unknown[] },
   };
 
+  /** Extra brightness, so stars stand out as much on a device that draws fewer pixels. */
+  gain = 1;
+
   constructor(private readonly w: World) {
     this.u.uR.value = w.rad;
     this.u.uC.value = w.colours;
@@ -52,7 +55,7 @@ export class Stars {
     u.uT.value.copy(w.tgt);
     u.uI.value = w.inv;
     u.uK.value = ss(lg(0.15), lg(3), w.L);
-    u.uA.value = 1 - ss(lg(500), lg(7000), w.L);
+    u.uA.value = this.gain * (1 - ss(lg(500), lg(7000), w.L));
     u.uB.value = 3 * (1 - ss(lg(9), lg(90), w.L));
   }
 }

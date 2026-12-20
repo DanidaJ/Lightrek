@@ -20,13 +20,15 @@ export type MapHook = {
   stand(): void;
   settle(): void;
   ride(s: number): void;
-  info(): { n: number; D: number; th: number; ph: number; marks: string[]; tier: string };
+  info(): { n: number; D: number; th: number; ph: number; marks: string[]; tier: string; speed: number };
   look(dir: Vec3): void;
   near(name: string, D: number): void;
   sun(): Vec3;
   axes: { GX: Vec3; GY: Vec3; GZ: Vec3 };
   AU: number;
   RE: number;
+  /** The engine itself, for measuring one part at a time. */
+  engine: Engine;
 };
 
 export function attachDebug(e: Engine): void {
@@ -43,7 +45,7 @@ export function attachDebug(e: Engine): void {
     },
     settle: () => e.settle(),
     ride: (s) => e.seek(s),
-    info: () => ({ n: e.w.stars.length, D: e.rig.view.D, th: e.rig.view.th, ph: e.rig.view.ph, marks: e.marks.map((m) => m.n + ' ' + took(m.r)), tier: e.w.tier.name }),
+    info: () => ({ n: e.w.stars.length, D: e.rig.view.D, th: e.rig.view.th, ph: e.rig.view.ph, marks: e.marks.map((m) => m.n + ' ' + took(m.r)), tier: e.w.tier.name, speed: e.timed }),
     look: (d) => {
       e.rig.land();
       const l = Math.hypot(d.x, d.y, d.z);
@@ -56,6 +58,7 @@ export function attachDebug(e: Engine): void {
     axes: { GX, GY, GZ },
     AU,
     RE,
+    engine: e,
   };
   (window as unknown as { __map: MapHook }).__map = hook;
 }

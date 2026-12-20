@@ -96,6 +96,33 @@ void main(){
 }
 `;
 
+// ---- the distance rings: lines one pixel wide that smooth their own edges
+
+export const LINE_VERT = /* glsl */ `
+attribute float side;
+uniform float uPx;varying float vS;
+void main(){
+  vec4 w=modelMatrix*vec4(position,1.);
+  // Widen across both the line and the line of sight, by a little more than the pixel either side it needs.
+  vec3 n=cross(mat3(modelMatrix)*vec3(-position.z,0.,position.x),w.xyz-cameraPosition);
+  float depth=-(viewMatrix*w).z;
+  w.xyz+=n/max(length(n),1e-9)*side*1.7*uPx*max(depth,1e-3);
+  vS=side;
+  gl_Position=projectionMatrix*viewMatrix*w;
+}
+`;
+export const LINE_FRAG = /* glsl */ `
+uniform vec3 c;uniform float o;varying float vS;
+void main(){
+  // How much of this pixel the line covers, from its distance to the middle of the line. Like the lines
+  // the graphics card draws, it is one pixel wide measured across or down, so thinner on a diagonal.
+  vec2 g=abs(vec2(dFdx(vS),dFdy(vS)));float l=max(length(g),1e-6);
+  float level=clamp((max(g.x,g.y)/l-.7071)/.2929,0.,1.);
+  gl_FragColor=vec4(c,o*mix(.75,1.,level)*max(0.,1.-abs(vS)/l/mix(.943,1.,level)));
+  ${OUT}
+}
+`;
+
 // ---- Milky Way points, the Magellanic Clouds and the distant sky (rebuilt with the galaxy)
 export const GALAXY_VERT = /* glsl */ `
 attribute vec3 col;attribute float far;
@@ -134,9 +161,11 @@ void main(){
 export const VOLUME_FRAG = /* glsl */ `
 ${NOISE}
 uniform sampler2D uMap;uniform vec3 uCam;
-uniform float uN,uNear,uPix,uGain,uDust,uEmax,uRes;
+uniform float uN,uNear,uPix,uGain,uDust,uEmax,uRes,uJit,uW;
 varying vec3 vDir;
 const float RMAX=18.5,ZMAX=3.,TEXEL=37./4096.,TB=.48869;
+// Exact for large negative values too, where the built-in one may not be.
+float arsinh(float x){return sign(x)*log(abs(x)+sqrt(x*x+1.));}
 float F(float z,float h){return sign(z)*h*(1.-exp(-abs(z)/h));}
 // Mean of exp(−|z|/h) along a straight segment from height za to zb.
 float vmean(float za,float zb,float h){
@@ -159,15 +188,22 @@ void main(){
   if(Q<0.)t1=-1.;
   else if(A>1e-9){float s=sqrt(Q);t0=max(t0,(-B-s)/A);t1=min(t1,(-B+s)/A);}
   else if(C>0.)t1=-1.;
-  if(t1<=t0){gl_FragColor=vec4(0.);return;}
+  if(t1<=t0){gl_FragColor=vec4(0.,0.,0.,uW);return;}
   // Steps grow with distance from the camera, so near structure is sampled finely and far structure
-  // no finer than a pixel. A fixed per-pixel offset hides the steps' edges.
+  // no finer than a pixel. Where the ray crosses the middle plane they are 1/uN of the way, and they
+  // lengthen above and below it, where there is little to see: a ray that cuts through the disc then needs
+  // a third of the steps of one that skims along it. (Packing them closer at the plane, or fewer there,
+  // changes how crisp the dust looks.) A per-pixel offset hides the steps' edges; it stays put while the view moves,
+  // and shifts from pass to pass once the view is still, so the average loses its grain.
   float c=max(t0,uNear),k=log(1.+(t1-t0)/c);
-  float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+uJit);
+  float tz=abs(d.z)>1e-6?clamp(-o.z/d.z,t0,t1):t0,mid=log(1.+(tz-t0)/c);
+  float w=min(20.,1./max(abs(d.z),1e-4)/(tz-t0+c)),wa=arsinh(-mid/w),wb=arsinh((k-mid)/w);
+  float N=ceil(uN*min(1.,w*(wb-wa)/k));
   vec3 col=vec3(0.);float T=1.,ta=t0;
   for(int i=0;i<=128;i++){
-    if(float(i)>uN||T<.004)break;
-    float tb=t0+c*(exp(k*min(1.,(float(i)+j)/uN))-1.),len=tb-ta;
+    if(float(i)>N||T<.004)break;
+    float tb=min(t1,t0+c*(exp(mid+w*sinh(mix(wa,wb,min(1.,(float(i)+j)/N))))-1.)),len=tb-ta;
     if(len<=0.)continue;
     vec3 pa=o+d*ta,pb=o+d*tb,pm=.5*(pa+pb);
     // Read the map where this segment comes closest to the mid-plane, where its disc light and dust
@@ -178,14 +214,15 @@ void main(){
     // The map is read at the size of a pixel there, or of the stretch of disc a near-edge-on step crosses.
     float foot=max(min(len,.25*hy/max(abs(d.z),1e-3))*sqrt(A)*.5,length(ps-o)*uPix);
     vec4 m=textureLod(uMap,ps.xy/(2.*RMAX)+.5,log2(max(foot/TEXEL,1.)));
-    // Fine structure the map is too coarse for, faded out once a pixel covers more than it.
-    float fine=1.-smoothstep(.01,.05,foot);
-    float n=vnoise(ps*28.)*.6+vnoise(ps*64.)*.4;
+    // Fine structure the map is too coarse for, faded out once a pixel covers more than it, and above
+    // the thin disc, where there is nothing left for it to break up.
+    float fine=(1.-smoothstep(.01,.05,foot))*(1.-smoothstep(2.5,4.,abs(ps.z)/hy));
+    float n=fine>0.?vnoise(ps*28.)*.6+vnoise(ps*64.)*.4:0.;
     vec3 disc=m.rgb*uEmax*mix(1.,.35+1.3*n,fine*.8);
     float old=dot(disc,vec3(.3,.5,.2));
     // Young blue light in a thin layer, old warm light thicker, and a faint thick disc.
     vec3 e=disc*vmean(pa.z,pb.z,hy)+vec3(1.,.76,.52)*old*(vmean(pa.z,pb.z,ho)*.3+vmean(pa.z,pb.z,1.1)*.05);
-    e+=vec3(1.,.7,.42)*bulge(pm);
+    if(dot(pm.xy,pm.xy)<49.)e+=vec3(1.,.7,.42)*bulge(pm); // it has faded to nothing 7 kpc out
     // Light from near the camera is resolved into the stars drawn as points, so it isn't glow.
     if(uRes>0.)e*=smoothstep(.1*uRes,uRes,length(ps-o));
     float tau=uDust*m.a*vmean(pa.z,pb.z,hd)*mix(1.,.15+1.7*n,fine)*len;
@@ -194,7 +231,7 @@ void main(){
     T*=ab;
     ta=tb;
   }
-  gl_FragColor=vec4(col,1.-T);
+  gl_FragColor=vec4(col,uW);
 }
 `;
 export const VOLUME_SHOW_VERT = /* glsl */ `

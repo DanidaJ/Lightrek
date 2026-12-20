@@ -1,7 +1,8 @@
-import { BufferGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments, Quaternion, Vector3 } from 'three';
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Mesh, Quaternion, ShaderMaterial, Vector3 } from 'three';
 import { ECLIPTIC_N, GZ } from '@/astro/frames';
 import { lg, ss } from '@/astro/math';
 import { LS, RE } from '@/astro/units';
+import { LINE_FRAG, LINE_VERT } from '../shaders';
 import { ORIGIN, v3, type World } from '../world';
 
 /** Rings of light-travel distance: the same ruler at every scale. */
@@ -10,7 +11,7 @@ const STEPS: readonly [number, string, number?][] = [
   [1, 'light-year'], [10, 'light-years', 10], [100, 'light-years', 100], [1000, 'light-years', 1000], [10000, 'light-years', 10000],
 ];
 
-export type Ring = { l: LineSegments; s: number; n: string; k?: number; op: number };
+export type Ring = { l: Mesh<BufferGeometry, ShaderMaterial>; s: number; n: string; k?: number; op: number };
 
 const UP = new Vector3(0, 1, 0);
 
@@ -22,17 +23,26 @@ export class Rings {
   private readonly qG = new Quaternion().setFromUnitVectors(UP, v3(GZ));
 
   constructor(private readonly w: World) {
-    const p: number[] = [];
+    // Nine circles, each a ribbon: two vertices at every corner, which the shader moves apart.
+    const p: number[] = [], side: number[] = [], ix: number[] = [];
     for (let r = 1; r <= 9; r++)
-      for (let i = 0; i < 144; i++)
-        for (const j of [i, i + 1]) {
-          const a = (j / 144) * Math.PI * 2;
+      for (let i = 0; i <= 144; i++) {
+        const a = (i / 144) * Math.PI * 2, n = side.length;
+        for (const s of [-1, 1]) {
           p.push(Math.cos(a) * r, 0, Math.sin(a) * r);
+          side.push(s);
         }
+        if (i < 144) ix.push(n, n + 1, n + 2, n + 2, n + 1, n + 3);
+      }
     const geo = new BufferGeometry();
     geo.setAttribute('position', new Float32BufferAttribute(p, 3));
+    geo.setAttribute('side', new Float32BufferAttribute(side, 1));
+    geo.setIndex(ix);
     this.rings = STEPS.map(([s, n, k]) => {
-      const l = new LineSegments(geo, new LineBasicMaterial({ color: '#3b6a73', transparent: true, depthWrite: false }));
+      const l = new Mesh(geo, new ShaderMaterial({
+        uniforms: { c: { value: new Color('#3b6a73') }, o: { value: 0 }, uPx: { value: 1 } },
+        vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, transparent: true, depthWrite: false, side: DoubleSide,
+      }));
       l.frustumCulled = false;
       w.scene.add(l);
       return { l, s, n, k, op: 0 };
@@ -55,7 +65,9 @@ export class Rings {
       w.at(ORIGIN, r.l.position);
       r.l.quaternion.copy(this.q);
       r.l.scale.setScalar(r.s * w.inv);
-      (r.l.material as LineBasicMaterial).opacity = 0.62 * o * (w.D > 9000 ? 0.55 : 1) * (1 - 0.62 * w.orb);
+      const u = r.l.material.uniforms;
+      u.uPx!.value = w.px / w.dpr;
+      u.o!.value = 0.62 * o * (w.D > 9000 ? 0.55 : 1) * (1 - 0.62 * w.orb);
     }
   }
 }
