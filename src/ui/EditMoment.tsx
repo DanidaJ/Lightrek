@@ -41,7 +41,7 @@ export function EditMoment() {
     store.set({ panel: 'menu' });
   };
 
-  const field = 'min-h-tap w-full rounded-control border border-edge bg-sunk px-3 text-ink placeholder:text-faint transition-colors duration-quick focus:border-ink focus:outline-none';
+  const field = 'min-h-tap w-full rounded-control border border-edge bg-sunk px-3 text-ink placeholder:text-faint transition-colors duration-quick focus:border-ink focus:outline-1 focus:-outline-offset-2';
 
   return (
     <form noValidate onSubmit={submit} className="space-y-5">

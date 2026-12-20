@@ -30,6 +30,11 @@ export function todayLocal(now: number = Date.now()): string {
 export const isMomentDate = (s: string, now: number = Date.now()): boolean =>
   isRealDate(s) && s >= MIN_DATE && s <= todayLocal(now);
 
+const LONG = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** "14 March 2002", for a stored date. */
+export const longDate = (date: string): string => LONG.format(dateTime(date));
+
 const MONTH_YEAR = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** "March 2002" */

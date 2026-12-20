@@ -87,3 +87,12 @@ export function beatAt(f: Film, e: number): Beat {
   for (const x of f.beats) if (x.at <= e) b = x;
   return b;
 }
+
+/**
+ * The trip as stills, for those who'd rather it didn't move: a time for each caption, from the middle of its
+ * turn on screen, then the nearby stars today, then the whole galaxy.
+ */
+export function stills(f: Film): number[] {
+  const at = f.beats.map((b, i) => (b.at + (f.beats[i + 1]?.at ?? f.pullBack)) / 2);
+  return [...at, f.pullBack, f.end];
+}

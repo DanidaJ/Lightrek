@@ -1,13 +1,21 @@
 // The panel's first view: time (where the bar has no room for it), the moments, finding a star, and
 // what's real.
 import type { ReactNode } from 'react';
+import { longDate } from '@/astro/dates';
 import { MAX_MOMENTS, MOMENT_COLOURS } from '@/astro/units';
 import { Time } from './Bar';
 import { useApp } from './context';
-import { longDate } from './format';
 import { PlusIcon, ReplayIcon, SearchIcon } from './icons';
 import { Button, Dot } from './kit';
 import { useStore } from './useStore';
+
+const KEYS = [
+  ['Arrows', 'Turn the map'],
+  ['+ and −', 'Zoom in and out'],
+  ['1 to 4', 'Earth, Planets, Stars, Milky Way'],
+  ['Space', 'Start or skip the trip'],
+  ['Esc', 'Close this, or step off a star'],
+] as const;
 
 function Section({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
   return (
@@ -53,7 +61,7 @@ export function Menu() {
           ))}
         </ul>
         {moments.length < MAX_MOMENTS && (
-          <Button kind="quiet" className="-mx-2 mt-1 px-2" onClick={() => engine.current?.openEdit(moments.length)}>
+          <Button kind="quiet" className="-mx-2 mt-1 px-2!" onClick={() => engine.current?.openEdit(moments.length)}>
             <PlusIcon />
             Add a moment
           </Button>
@@ -70,9 +78,24 @@ export function Menu() {
         </button>
       </Section>
       <Section title="About this map">
-        <Button kind="quiet" className="-mx-2 px-2" onClick={() => engine.current?.openAbout()}>
-          What’s real here
-        </Button>
+        <div className="-mx-2 flex flex-wrap">
+          <Button kind="quiet" className="px-2!" onClick={() => store.set({ panel: 'words' })}>
+            Your light in words
+          </Button>
+          <Button kind="quiet" className="px-2!" onClick={() => engine.current?.openAbout()}>
+            What’s real here
+          </Button>
+        </div>
+      </Section>
+      <Section title="Keys" className="hidden mouse:block">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-small">
+          {KEYS.map(([key, does]) => (
+            <div key={key} className="contents">
+              <dt className="text-ink">{key}</dt>
+              <dd className="text-soft">{does}</dd>
+            </div>
+          ))}
+        </dl>
       </Section>
     </>
   );

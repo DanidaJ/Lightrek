@@ -32,6 +32,20 @@ const OPEN = [
   [A4, 0.026, 0.041],
 ] as const;
 
+/**
+ * Noise from -1 to 1 that is the same every time. A note rings louder or softer with the room it's heard in,
+ * and a new random room for each trip would sometimes all but swallow one.
+ */
+function noise(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s / 2147483647) * 2 - 1;
+  };
+}
+/** Of sixty rooms tried, with five birthdays at 44.1 and 48 kHz, the one where the faintest note stands out most. */
+const ROOM = 5;
+
 export class Score {
   private readonly out: GainNode;
   private readonly room: ConvolverNode;
@@ -61,13 +75,13 @@ export class Score {
   /** A large, soft room: noise that dies away, duller as it goes. */
   private hall(secs: number): AudioBuffer {
     const { sampleRate } = this.ctx, n = Math.floor(secs * sampleRate);
-    const buf = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate });
+    const buf = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate }), next = noise(ROOM);
     for (let c = 0; c < 2; c++) {
       const d = buf.getChannelData(c);
       let low = 0;
       for (let i = 0; i < n; i++) {
         const k = i / n;
-        low += (Math.random() * 2 - 1 - low) * (0.5 - 0.42 * k);
+        low += (next() - low) * (0.5 - 0.42 * k);
         d[i] = low * (1 - k) ** 3.2 * Math.min(1, i / (0.02 * sampleRate));
       }
     }
@@ -99,8 +113,8 @@ export class Score {
     for (const [f, g, s] of BED) this.drone(f, g, s, at, 0.1);
     // A breath of air under it: soft noise, looped.
     const { sampleRate } = ctx, n = sampleRate * 6;
-    const air = new AudioBuffer({ numberOfChannels: 1, length: n, sampleRate }), d = air.getChannelData(0);
-    for (let i = 0, v = 0; i < n; i++) d[i] = v = (v + (Math.random() * 2 - 1) * 0.05) * 0.985;
+    const air = new AudioBuffer({ numberOfChannels: 1, length: n, sampleRate }), d = air.getChannelData(0), next = noise(ROOM);
+    for (let i = 0, v = 0; i < n; i++) d[i] = v = (v + next() * 0.05) * 0.985;
     // Join the ends, or the loop would click.
     for (let i = 0, m = Math.floor(sampleRate / 2); i < m; i++) d[i] = d[i]! * (i / m) + d[n - m + i]! * (1 - i / m);
     this.play(new AudioBufferSourceNode(ctx, { buffer: air, loop: true, loopEnd: 5.5 }), at)

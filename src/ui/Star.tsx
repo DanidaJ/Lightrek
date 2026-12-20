@@ -30,7 +30,7 @@ export function StarView() {
   const star = useStore(store, (s) => s.star);
   if (!star) return null;
   return (
-    <div aria-live="polite">
+    <div>
       <p className="text-soft">{star.distance}</p>
       <p className="mt-3 font-serif text-lead">
         {star.seen} {star.you}
@@ -52,6 +52,7 @@ export function LookBack() {
   return (
     <motion.section
       aria-label={`Looking back at Earth from ${star.name}`}
+      data-scene="look-back"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -59,11 +60,11 @@ export function LookBack() {
       className="pointer-events-none fixed inset-0 z-chrome flex h-screen-d flex-col px-safe pt-safe pb-safe"
     >
       <Wordmark />
-      <div ref={occlude} data-occlude className="pointer-events-auto mt-auto max-w-wide dock-bottom desk:dock-left" aria-live="polite">
+      <div ref={occlude} data-occlude className="pointer-events-auto mt-auto max-w-wide dock-bottom desk:dock-left">
         <p className="text-small text-soft on-sky">
           Standing on {star.name} · {star.distance}
         </p>
-        <h2 className="mt-2 font-serif text-display tracking-tight text-balance on-sky tab:mt-3">{star.seen}</h2>
+        <h2 data-first tabIndex={-1} className="mt-2 font-serif text-display tracking-tight text-balance outline-none on-sky tab:mt-3">{star.seen}</h2>
         <p className="mt-2 font-serif text-title text-soft text-balance on-sky tab:mt-3 tab:text-headline">{star.you}</p>
         {/* On phones the sentence and the map are enough; the list of moments would push the map off the screen. */}
         <Facts facts={star.facts} className="mt-5 hidden max-w-measure text-small text-soft on-sky tab:block [&_b]:text-ink" />

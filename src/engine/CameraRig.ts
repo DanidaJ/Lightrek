@@ -3,6 +3,7 @@ import { GC } from '@/astro/frames';
 import type { Level } from '@/astro/headline';
 import { lg, mix, ss } from '@/astro/math';
 import { AU, RE } from '@/astro/units';
+import { EARTH_ROOM, fitDistance } from '@/space';
 import { V, v3, type World } from './world';
 
 /** Where the camera looks: a target, a distance in light-years, and two angles. */
@@ -38,6 +39,9 @@ type Hand = {
   /** Turn rates, radians per second, kept going after release. */
   vth: number;
   vph: number;
+  /** The rates that held keys ask for, or 0 for none. */
+  kth: number;
+  kph: number;
   last: number;
   /** Where the target is heading, if the hand moved it (leaving a star eases back home). */
   base: Vector3 | null;
@@ -45,25 +49,32 @@ type Hand = {
 
 /** How quickly the view closes on the hand's goal (per second), and how quickly a flick slows. */
 const TURN_DAMP = 16, ZOOM_DAMP = 9, GLIDE_DRAG = 3.2;
+/** A held arrow key turns this fast (radians a second), and gets there this quickly (per second). */
+const KEY_RATE = 1.1, KEY_DAMP = 7;
+/** A tap on one turns at least this much: the share of that speed it starts with, or with reduced motion a step (radians). */
+const KEY_KICK = 0.35, KEY_STEP = 0.12;
 const PH_MIN = 0.06, PH_MAX = 3.08;
+const clampPh = (ph: number) => Math.max(PH_MIN, Math.min(PH_MAX, ph));
 
 export class CameraRig {
   readonly view: View = { base: V(), D: 1e-8, th: -0.6, ph: 1.12 };
   fly: Flight | null = null;
-  readonly hand: Hand = { on: false, held: false, th: 0, ph: 0, lD: NaN, vth: 0, vph: 0, last: 0, base: null };
+  readonly hand: Hand = { on: false, held: false, th: 0, ph: 0, lD: NaN, vth: 0, vph: 0, kth: 0, kph: 0, last: 0, base: null };
   readonly want = { w: 1, h: 1, x: 0, y: 0 };
   private size = '';
+
+  /** With reduced motion there are no flights: told just before the view jumps instead, to cover it with a fade. */
+  onCut: (() => void) | null = null;
 
   constructor(private readonly w: World, private readonly calm: boolean) {}
 
   /** Camera distance that fits a sphere of radius r (light-years) in the free part of the screen. */
   fit(r: number): number {
-    const f = this.w.free;
-    return (2 * r * this.w.H) / (0.84 * Math.min(f.w, f.h) * 0.828);
+    return fitDistance(r, this.w.free, this.w.H);
   }
 
   levelD(l: Level): number {
-    if (l === 'earth') return this.fit(RE) * 1.06;
+    if (l === 'earth') return this.fit(RE) * EARTH_ROOM;
     if (l === 'solar') return this.fit(31 * AU);
     if (l === 'stars') return this.fit(this.w.maxR());
     return this.fit(50000);
@@ -85,7 +96,7 @@ export class CameraRig {
   /** Take hold of the view, starting from wherever it is now. */
   private grab(): Hand {
     const h = this.hand, v = this.view;
-    if (!h.on) Object.assign(h, { on: true, th: v.th, ph: v.ph, lD: NaN, vth: 0, vph: 0, base: null });
+    if (!h.on) Object.assign(h, { on: true, th: v.th, ph: v.ph, lD: NaN, vth: 0, vph: 0, kth: 0, kph: 0, base: null });
     return h;
   }
 
@@ -109,11 +120,32 @@ export class CameraRig {
     const dt = Math.max(0.008, (now - h.last) / 1000);
     h.last = now;
     h.th += dth;
-    const ph = Math.max(PH_MIN, Math.min(PH_MAX, h.ph + dph));
+    const ph = clampPh(h.ph + dph);
     const k = Math.min(1, dt * 18);
     h.vth = mix(h.vth, dth / dt, k);
     h.vph = mix(h.vph, (ph - h.ph) / dt, k);
     h.ph = ph;
+  }
+
+  /** Turn for as long as arrow keys are held: which way on each axis, -1, 0 or 1. Letting go glides to a stop. */
+  steer(x: number, y: number): void {
+    const h = this.hand, kth = x * KEY_RATE, kph = y * KEY_RATE;
+    if (kth === h.kth && kph === h.kph) return;
+    const more = (kth && kth !== h.kth) || (kph && kph !== h.kph);
+    if (more) this.grab();
+    h.kth = kth;
+    h.kph = kph;
+    if (this.calm) {
+      if (more) {
+        h.th += x * KEY_STEP;
+        h.ph = clampPh(h.ph + y * KEY_STEP);
+      }
+      h.vth = kth;
+      h.vph = kph;
+    } else if (more) {
+      h.vth = mix(h.vth, kth, KEY_KICK);
+      h.vph = mix(h.vph, kph, KEY_KICK);
+    }
   }
 
   /** The pointer is up. A drag that had stopped before release doesn't glide. */
@@ -141,24 +173,32 @@ export class CameraRig {
 
   /** Let go: a flight, the trip or a jump is taking over the view. A pointer still down can take it back by moving. */
   drop(): void {
-    Object.assign(this.hand, { on: false, lD: NaN, vth: 0, vph: 0, base: null });
+    Object.assign(this.hand, { on: false, lD: NaN, vth: 0, vph: 0, kth: 0, kph: 0, base: null });
   }
 
   /** Move the view towards the hand's goal. Called once a frame, before `place`. */
   follow(dt: number): void {
     const h = this.hand, v = this.view;
     if (!h.on) return;
+    const keys = !!(h.kth || h.kph);
+    if (keys && !this.calm) {
+      const f = 1 - Math.exp(-dt * KEY_DAMP);
+      h.vth = mix(h.vth, h.kth, f);
+      h.vph = mix(h.vph, h.kph, f);
+    }
     if (!h.held && (h.vth || h.vph)) {
       h.th += h.vth * dt;
       h.ph += h.vph * dt;
       if (h.ph < PH_MIN || h.ph > PH_MAX) {
-        h.ph = Math.max(PH_MIN, Math.min(PH_MAX, h.ph));
+        h.ph = clampPh(h.ph);
         h.vph = 0;
       }
-      const f = Math.exp(-dt * GLIDE_DRAG);
-      h.vth *= f;
-      h.vph *= f;
-      if (Math.abs(h.vth) + Math.abs(h.vph) < 0.004) h.vth = h.vph = 0;
+      if (!keys) {
+        const f = Math.exp(-dt * GLIDE_DRAG);
+        h.vth *= f;
+        h.vph *= f;
+        if (Math.abs(h.vth) + Math.abs(h.vph) < 0.004) h.vth = h.vph = 0;
+      }
     }
     const a = this.calm ? 1 : 1 - Math.exp(-dt * TURN_DAMP), z = this.calm ? 1 : 1 - Math.exp(-dt * ZOOM_DAMP);
     v.th += (h.th - v.th) * a;
@@ -167,7 +207,7 @@ export class CameraRig {
     if (h.base) v.base.lerp(h.base, z);
     const still = Math.abs(h.th - v.th) + Math.abs(h.ph - v.ph) < 1e-4 && (Number.isNaN(h.lD) || Math.abs(h.lD - Math.log(v.D)) < 1e-4)
       && (!h.base || h.base.distanceTo(v.base) < 1e-4 * v.D);
-    if (!h.held && !h.vth && !h.vph && still) {
+    if (!h.held && !keys && !h.vth && !h.vph && still) {
       v.th = h.th;
       v.ph = h.ph;
       if (!Number.isNaN(h.lD)) v.D = Math.exp(h.lD);
@@ -187,6 +227,7 @@ export class CameraRig {
     if (dth < -Math.PI) dth += 2 * Math.PI;
     const dest: View = { ph: a.ph, ...to };
     if (this.calm) {
+      this.onCut?.();
       Object.assign(this.view, dest, { base: dest.base.clone(), th: a.th + dth });
       return;
     }

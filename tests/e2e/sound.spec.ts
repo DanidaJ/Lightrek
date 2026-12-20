@@ -9,9 +9,8 @@ import { catalogue } from '@/astro/fixtures';
 import { passes } from '@/astro/passes';
 import { NOW, listen } from './harness';
 
-const RATE = 44100;
-
-test('the trip’s sound is quiet, clean and fades to nothing', async ({ page }) => {
+// The two rates devices play at. The echo is made sample by sample, so it's a different one at each.
+for (const RATE of [44100, 48000]) test(`the trip’s sound is quiet, clean and fades to nothing at ${RATE} Hz`, async ({ page }) => {
   const log = listen(page);
   const birth = dateTime('2002-03-14');
   const f = film((NOW.getTime() - birth) / 1000, passes(birth, catalogue().named));
@@ -85,6 +84,7 @@ test('the trip’s sound is quiet, clean and fades to nothing', async ({ page })
   expect(level(0, 4.5).rms, 'the bed alone is low').toBeLessThan(-27);
   expect(level(f.end + 6.5, f.end + 7.9).rms).toBeLessThan(-60);
 
+  if (RATE !== 44100) return expect(log).toEqual([]); // one file to listen to is enough
   const data = Buffer.alloc(44 + l.length * 4);
   data.write('RIFF', 0);
   data.writeUInt32LE(36 + l.length * 4, 4);

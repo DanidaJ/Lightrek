@@ -4,17 +4,21 @@ import { FULL, Pace, due, nap } from './Pace';
 import { Pipeline } from './Pipeline';
 import { FrameMonitor, bestTier, fitTier, forcedTier, lowerTier, settleTier, type Tier } from './Quality';
 import { dateTime, shortMonthYear } from '@/astro/dates';
-import { ageAt, film } from '@/astro/film';
+import { ageAt, film, stills } from '@/astro/film';
 import { headline, levelAt, lineKey, tripHeadline, type Level } from '@/astro/headline';
 import { starFacts } from '@/astro/lookback';
 import { clamp, lg, turn } from '@/astro/math';
 import { passes, type Mark } from '@/astro/passes';
 import { decodeStars } from '@/astro/starfile';
 import { nearStars } from '@/astro/stars';
+import { summary, type Summary } from '@/astro/summary';
 import { YR } from '@/astro/units';
 import { lightMapProblem, type LightMap, type Moment } from '@/lightmap';
+import type { Move } from '@/keys';
 import type { Live } from '@/live';
+import { FIRST, type First, type Part } from '@/loading';
 import type { Kind } from '@/sound/score';
+import { freeSpace } from '@/space';
 import type { AppStore } from '@/store';
 import { CameraRig, DMIN, GAL_TH, glide, shift } from './CameraRig';
 import { elapsed, heading, passed, ride, type TripState } from './Trip';
@@ -32,6 +36,8 @@ import { V, v3, World, type Star } from './world';
 /** The DOM the engine writes to directly, so React never re-renders per frame. */
 export type EngineDom = {
   canvas: HTMLCanvasElement;
+  /** Lies over the map. With reduced motion, the last view fades out on it as the next one takes its place. */
+  fade: HTMLCanvasElement;
   labels: HTMLElement;
   /** The caption, time readouts and interface blocks, wherever React has mounted them. */
   live: Live;
@@ -56,11 +62,26 @@ const COUNT = 100;
 const REFRESH = 2000;
 /** Further out than this (light-years) everything drawn has soft edges of its own, so smoothing the whole screen adds nothing. */
 const SMOOTH = 4000;
+/** With reduced motion, one view fades into the next over this long (ms). Matches --transition-duration-calm. */
+const CUT = 320;
+/** A zoom key zooms by this factor at once, then by this many powers of e a second while it's held. */
+const KEY_ZOOM = 1.35, KEY_ZOOMING = 2.2;
+/** Slow frames lower the pixel ratio to this share of the tier's, and then the tier. */
+const LEAST = 0.6;
+/** Without its graphics for this long (ms) while someone is looking, the map won't be coming back by itself. */
+const LOST = 4000;
 
 export class NoWebGLError extends Error {}
 
+type CreateOptions = {
+  debug?: boolean;
+  signal?: AbortSignal;
+  /** Told as each part of what Earth needs is ready. */
+  progress?: (part: Part) => void;
+};
+
+/** What comes after the first picture (FIRST, in loading.ts, is what comes before it). */
 const ASSETS = {
-  stars: '/data/stars.bin',
   /** Earth's day colour + water, and its clouds + night lights, at 2K or 4K. */
   earthA: (k: '2k' | '4k') => `/textures/earth-a-${k}.ktx2`,
   earthB: (k: '2k' | '4k') => `/textures/earth-b-${k}.ktx2`,
@@ -69,11 +90,7 @@ const ASSETS = {
   /** The Milky Way's face-on light and dust, and a small picture of it to scatter stars by. */
   galaxy: (k: '2k' | '4k') => `/textures/galaxy-${k}.ktx2`,
   galaxyPoints: '/textures/galaxy-points.jpg',
-  transcoder: '/basis/',
 };
-/** Where an interface block sits, from its CSS --dock: the map centres in the space the blocks leave. */
-type Dock = 'top' | 'bottom' | 'left' | 'right';
-const DOCKS = new Set(['top', 'bottom', 'left', 'right']);
 
 const BODY_MAPS: BodyName[] = ['Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'];
 
@@ -113,6 +130,14 @@ export class Engine {
   private steer = true;
   /** Slow idle turn. */
   private spin: number;
+  /** Zoom keys held down: 1 for out, -1 for in. */
+  private zooming = 0;
+  private readonly keys = new Set<Move>();
+  /** The last view fading out over the new one, and whether that has been set up since the last frame. */
+  private fading: Animation | null = null;
+  private cutting = false;
+  /** The browser has taken the graphics away: the timer that gives up on getting them back. */
+  private lost = 0;
   /** When the last frame was drawn, and the view it drew. */
   private prev = 0;
   private readonly was = { D: 1, th: 0, ph: 0, base: V() };
@@ -144,13 +169,14 @@ export class Engine {
     } catch {
       throw new NoWebGLError('This map needs WebGL 2, which this browser has switched off or doesn’t support.');
     }
-    this.ktx = new KTX2Loader().setTranscoderPath(ASSETS.transcoder).detectSupport(this.gl);
+    this.ktx = new KTX2Loader().setTranscoderPath(FIRST.decoder).detectSupport(this.gl);
     const w = this.w;
     this.tier = forcedTier() ?? bestTier();
     w.tier = this.tier;
     this.pipeline = new Pipeline(this.gl, w.scene, w.cam, this.tier);
     w.scene.background = new Color('#050f13');
     this.rig = new CameraRig(w, this.calm);
+    this.rig.onCut = () => this.cut();
     this.spin = this.calm ? 0 : 1;
     // Created in the prototype's order: three.js breaks ties between transparent objects by creation order.
     this.shells = new Shells(w);
@@ -177,16 +203,17 @@ export class Engine {
   }
 
   /**
-   * Start the map from one LightMap, or from none on a first visit. Resolves once Earth and the stars
-   * are loaded. While the store says `opening`, Earth turns and waits for `begin()`; otherwise the trip starts.
+   * Start the map from one LightMap, or from none on a first visit, with the files in `first` already on
+   * their way. Resolves once Earth and the stars are loaded. While the store says `opening`, Earth turns and
+   * waits for `begin()`; otherwise the trip starts.
    */
-  static async create(dom: EngineDom, store: AppStore, map: LightMap | null, opts: { debug?: boolean; signal?: AbortSignal } = {}): Promise<Engine> {
+  static async create(dom: EngineDom, store: AppStore, map: LightMap | null, first: First, opts: CreateOptions = {}): Promise<Engine> {
     const problem = map && lightMapProblem(map);
     if (problem) throw new Error(`Unusable LightMap: ${problem}`);
     const e = new Engine(dom, store);
     try {
       if (opts.debug) (await import('./debug')).attachDebug(e);
-      await e.load(map, opts.signal);
+      await e.load(map, first, opts);
     } catch (err) {
       e.dispose();
       throw err;
@@ -194,15 +221,11 @@ export class Engine {
     return e;
   }
 
-  private async load(map: LightMap | null, signal?: AbortSignal): Promise<void> {
+  private async load(map: LightMap | null, first: First, { signal, progress }: CreateOptions): Promise<void> {
     const w = this.w;
-    const [bin, dayA] = await Promise.all([
-      fetch(ASSETS.stars).then((r) => {
-        if (!r.ok) throw new Error(`${ASSETS.stars}: ${r.status}`);
-        return r.arrayBuffer();
-      }),
-      this.texture(ASSETS.earthA('2k'), true),
-    ]);
+    // The decoder is fetched alongside the first texture rather than after it.
+    void this.ktx.init().then(() => progress?.('decoder'), () => {});
+    const [bin, dayA] = await Promise.all([first.stars, first.earth.then((b) => this.unpack(b, true))]);
     signal?.throwIfAborted();
     const cat = decodeStars(bin);
     this.stars.build(cat);
@@ -227,24 +250,26 @@ export class Engine {
       for (const e of this.dom.live.occluders) ro.observe(e);
       this.refit();
     };
-    this.dom.live.onOccluders = watch;
     watch();
-    this.cleanup.push(() => {
-      ro.disconnect();
-      this.dom.live.onOccluders = null;
-    });
-    document.fonts?.ready.then(() => {
-      if (this.disposed) return;
+    this.cleanup.push(this.dom.live.watch(watch), () => ro.disconnect());
+    // Fonts arrive when they're first used, the labels' italics after everything else: measure again.
+    const fonts = () => {
       this.labels.remeasure();
       this.refit();
-    });
+    };
+    document.fonts.addEventListener('loadingdone', fonts);
+    this.cleanup.push(() => document.fonts.removeEventListener('loadingdone', fonts));
     this.bindInput();
     this.bindPace();
+    this.bindLoss();
     this.rig.view.D = this.rig.levelD('earth');
-    this.store.set({ status: 'ready' });
     if (this.store.get().opening || !w.moments.length) this.opening();
     else this.start();
     this.running = !(window as { __hold?: boolean }).__hold;
+    // The first picture is on the canvas before anyone is told it's there.
+    if (this.running) this.frame(performance.now());
+    progress?.('picture');
+    this.store.set({ status: 'ready' });
     this.wake();
   }
 
@@ -252,7 +277,15 @@ export class Engine {
 
   /** A KTX2 texture, owned by the engine and freed with it. Earth's maps wrap around the globe. */
   private async texture(url: string, wrap = false): Promise<Texture> {
-    const t = await this.ktx.loadAsync(url);
+    return this.own(await this.ktx.loadAsync(url), wrap);
+  }
+
+  /** The same, from a file already downloaded. */
+  private async unpack(file: ArrayBuffer, wrap: boolean): Promise<Texture> {
+    return this.own(await new Promise<Texture>((ok, fail) => this.ktx.parse(file, ok, fail)), wrap);
+  }
+
+  private own(t: Texture, wrap: boolean): Texture {
     if (wrap) t.wrapS = RepeatWrapping;
     t.anisotropy = Math.min(8, this.gl.capabilities.getMaxAnisotropy());
     this.owned.push(t);
@@ -299,6 +332,7 @@ export class Engine {
     this.tier = t;
     this.w.tier = t;
     if (!t.msaa) this.pipeline.plain();
+    this.galaxy.thin();
     this.refit();
   }
 
@@ -325,7 +359,7 @@ export class Engine {
 
   private setTrip(t: TripState | null): void {
     this.trip = t;
-    this.store.set({ trip: !!t });
+    this.store.set({ trip: !!t, step: null });
   }
 
   private setTime(t: number, live: boolean): void {
@@ -348,10 +382,8 @@ export class Engine {
   }
 
   /**
-   * Measure the interface and centre the map in the space it leaves. Each block says which edge it
-   * sits against with its CSS --dock, so the rules live with the layout, per breakpoint. A block that
-   * is sliding in counts where it will come to rest, so the map eases there alongside it.
-   * Returns true if the canvas changed size, which clears it.
+   * Measure the interface and centre the map in the space it leaves. Returns true if the canvas changed
+   * size, which clears it.
    */
   layout(): boolean {
     const w = this.w, cv = this.dom.canvas, was = cv.width + 'x' + cv.height;
@@ -364,25 +396,7 @@ export class Engine {
     // Drawn at fewer pixels than the screen has, a star is spread wider and its middle dims: make up for it.
     this.stars.gain = (Math.min(devicePixelRatio || 1, 2) / w.dpr) ** 0.8;
     this.stars.u.uP.value = w.dpr * Math.max(0.85, Math.min(1.15, w.H / 800));
-    let l = 0, t = 0, r = w.W, b = w.H;
-    for (const e of this.dom.live.occluders) {
-      const cs = getComputedStyle(e);
-      const dock = cs.getPropertyValue('--dock').trim();
-      if (!DOCKS.has(dock) || cs.display === 'none') continue;
-      const box = e.getBoundingClientRect();
-      if (!box.width || !box.height) continue;
-      // Undo the block's own slide, if any: Motion moves panels with a translate.
-      const m = cs.transform === 'none' ? null : new DOMMatrixReadOnly(cs.transform);
-      const x0 = box.left - (m?.m41 ?? 0), y0 = box.top - (m?.m42 ?? 0);
-      switch (dock as Dock) {
-        case 'top': t = Math.max(t, y0 + box.height); break;
-        case 'bottom': b = Math.min(b, y0); break;
-        case 'left': l = Math.max(l, x0 + box.width); break;
-        case 'right': r = Math.min(r, x0); break;
-      }
-    }
-    r = Math.max(r, l + 120);
-    this.rig.setWant({ w: r - l, h: Math.max(120, b - t), x: (l + r) / 2 - w.W / 2, y: (t + b) / 2 - w.H / 2 });
+    this.rig.setWant(freeSpace(this.dom.live.occluders, w.W, w.H));
     return cv.width + 'x' + cv.height !== was;
   }
 
@@ -408,6 +422,7 @@ export class Engine {
   /** Fly to one of the four scales. A `steady` flight carries on if the camera is turned on the way. */
   level(l: Level, ms?: number, steady = false): void {
     const w = this.w;
+    this.cut();
     w.visiting = false;
     this.auto = l === 'stars';
     this.steer = true;
@@ -473,6 +488,7 @@ export class Engine {
   start(): void {
     const w = this.w;
     if (!w.times.length) return;
+    this.cut();
     this.undim();
     this.leaveOpening();
     this.prev = performance.now();
@@ -480,11 +496,6 @@ export class Engine {
     w.visiting = false;
     this.store.set({ panel: null, star: null });
     this.marks = passes(w.times[0]!, w.named);
-    if (this.calm) {
-      this.setTime(Date.now(), true);
-      this.level('stars');
-      return;
-    }
     this.setTime(w.times[0]!, false);
     this.sky();
     this.rig.fly = null;
@@ -499,8 +510,32 @@ export class Engine {
     this.steer = true;
     this.spin = 1;
     const age = Math.max(86400, (Date.now() - w.t) / 1000);
-    this.setTrip({ t0: performance.now(), th: s.th, film: film(age, this.marks), out: false, heard: 0 });
+    this.setTrip({ t0: performance.now(), th: s.th, film: film(age, this.marks), out: false, heard: 0, held: null });
     this.dom.cue?.({ on: 'start' });
+    if (this.calm) this.step(0);
+  }
+
+  /**
+   * Show one still of the trip, for those who'd rather it didn't move: they go through it at their own
+   * speed, and each still fades into the next. Going on from the last one ends the trip.
+   */
+  step(i: number): void {
+    const { trip } = this;
+    if (!trip || i < 0) return;
+    const at = stills(trip.film);
+    if (i >= at.length) {
+      this.endTrip();
+      return;
+    }
+    this.cut();
+    // Going back is silent: what was passed has been heard.
+    if (trip.held !== null && at[i]! < trip.held) trip.heard = trip.film.passes.filter((p) => p.at <= at[i]!).length;
+    trip.held = at[i]!;
+    trip.out = trip.held >= trip.film.pullBack;
+    this.steer = true;
+    this.rig.drop();
+    this.store.set({ step: { at: i, of: at.length } });
+    this.wake();
   }
 
   /** Go straight to `s` seconds into the trip, for tests and screenshots. */
@@ -508,6 +543,10 @@ export class Engine {
     this.start();
     const trip = this.trip;
     if (!trip) return;
+    if (trip.held !== null) {
+      trip.held = s;
+      return;
+    }
     trip.t0 = this.prev - s * 1000;
     trip.heard = trip.film.passes.filter((p) => p.at <= s).length;
     this.rig.view.th = heading(trip, Math.min(s, trip.film.pullBack));
@@ -522,8 +561,9 @@ export class Engine {
    */
   endTrip(stay = false): void {
     const { w, trip } = this;
+    this.cut();
     const s = trip && !trip.out ? Math.max(0.05, (w.t - w.times[0]!) / 1000) : 0;
-    const over = !!trip && elapsed(trip, performance.now()) >= trip.film.end;
+    const over = !!trip && elapsed(trip, performance.now()) >= trip.film.end - 1e-6;
     this.undim();
     if (this.intro) this.start(); // cut short while still dimming: there is no view to leave yet
     this.setTrip(null);
@@ -584,6 +624,7 @@ export class Engine {
   stand(s: Star): void {
     const w = this.w;
     if (this.trip) this.endTrip();
+    this.cut();
     w.visiting = true;
     this.auto = false;
     const d = s.p.clone().normalize();
@@ -629,6 +670,11 @@ export class Engine {
   openEdit(i: number): void {
     if (this.trip) this.endTrip();
     this.store.set({ panel: 'edit', editing: i, star: null });
+  }
+
+  /** Everything the map says about these moments, in sentences. */
+  inWords(): Summary {
+    return summary(this.w.moments, this.w.stars, Date.now());
   }
 
   private facts(force = false): void {
@@ -715,6 +761,32 @@ export class Engine {
     this.rig.zoom(k, w.visiting ? 0.4 : DMIN, this.rig.fit(62000));
   }
 
+  /** A key that steers the map went down or came up: the arrows turn it, + and - zoom. */
+  steerBy(move: Move, down: boolean): void {
+    const { keys, rig } = this, has = (m: Move) => Number(keys.has(m));
+    if (keys.has(move) === down) return; // a held key repeats
+    if (down) keys.add(move);
+    else keys.delete(move);
+    const turning = move !== 'in' && move !== 'out';
+    if (turning) {
+      if (down) {
+        rig.turned();
+        this.spin = 0;
+        this.steer = false;
+      }
+      rig.steer(has('right') - has('left'), has('down') - has('up'));
+    } else {
+      this.zooming = has('out') - has('in');
+      if (down) this.zoom(KEY_ZOOM ** (move === 'out' ? 1 : -1));
+    }
+    if (down) this.wake();
+  }
+
+  /** Every key let go: focus has gone elsewhere, and their release with it. */
+  private letGo(): void {
+    for (const m of [...this.keys]) this.steerBy(m, false);
+  }
+
   private readonly tapV = V();
   private tap(x: number, y: number): void {
     const w = this.w, D = this.rig.view.D;
@@ -737,7 +809,7 @@ export class Engine {
 
   /** Notice people coming and going: the idle motion runs while someone is there, and nothing runs while the page is hidden. */
   private bindPace(): void {
-    const on = (t: EventTarget, type: string, f: () => void) => {
+    const on = (t: EventTarget, type: string, f: (e: Event) => void) => {
       t.addEventListener(type, f, { passive: true, capture: true });
       this.cleanup.push(() => t.removeEventListener(type, f, { capture: true }));
     };
@@ -746,11 +818,77 @@ export class Engine {
       if (this.pace.drift < 1) this.look(); // the idle motion had stopped: start it again
     };
     for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'focus']) on(window, type, here);
+    on(window, 'blur', (e) => {
+      if (e.target === window) this.letGo(); // not just focus moving from one control to another
+    });
     on(document, 'visibilitychange', () => {
       if (document.hidden) this.sleep();
       else this.wake();
+      this.giveUp();
     });
     this.cleanup.push(this.store.subscribe(() => this.wake()));
+  }
+
+  /**
+   * The browser can take the graphics away: a phone short of memory, a driver restarting. three.js uploads
+   * everything again when they come back; until then the map fades out and waits, trip and all.
+   */
+  private bindLoss(): void {
+    const cv = this.dom.canvas;
+    const on = (type: string, f: () => void) => {
+      cv.addEventListener(type, f);
+      this.cleanup.push(() => cv.removeEventListener(type, f));
+    };
+    on('webglcontextlost', () => {
+      this.running = false;
+      this.sleep();
+      cv.toggleAttribute('data-lost', true);
+      this.lost = -1;
+      this.giveUp();
+    });
+    on('webglcontextrestored', () => {
+      clearTimeout(this.lost);
+      this.lost = 0;
+      this.galaxy.forget();
+      this.running = !(window as { __hold?: boolean }).__hold;
+      if (!this.running) return;
+      this.frame(performance.now());
+      cv.removeAttribute('data-lost');
+      if (this.store.get().status === 'lost') this.store.set({ status: 'ready' });
+      this.wake();
+    });
+  }
+
+  /** If the graphics are gone and don't come back while someone is looking, say so. They can still return after that. */
+  private giveUp(): void {
+    if (!this.lost) return;
+    clearTimeout(this.lost);
+    this.lost = document.hidden ? -1 : window.setTimeout(() => this.store.set({ status: 'lost' }), LOST);
+  }
+
+  /**
+   * With reduced motion, keep a copy of the view on screen over the map and fade it out, so whatever comes
+   * next appears as a cross-fade rather than a flight or a jump. Call it before changing anything.
+   */
+  private cut(): void {
+    if (!this.calm || !this.running || this.cutting) return;
+    this.cutting = true;
+    const { canvas: cv, fade } = this.dom, left = this.fading ? Number(getComputedStyle(fade).opacity) : 0;
+    // The canvas is only readable straight after it's drawn. Nothing has moved since the last frame, so this is that frame.
+    this.pipeline.render(0);
+    const same = fade.width === cv.width && fade.height === cv.height;
+    if (!same) Object.assign(fade, { width: cv.width, height: cv.height });
+    const x = fade.getContext('2d');
+    if (!x) return;
+    // In the middle of another fade: start from the mixture on screen.
+    x.globalAlpha = same ? 1 - left : 1;
+    x.drawImage(cv, 0, 0);
+    this.fading?.cancel();
+    this.fading = fade.animate({ opacity: [1, 0] }, { duration: CUT, easing: 'ease-in-out' });
+    this.fading.onfinish = () => {
+      this.fading = null;
+      fade.width = fade.height = 0; // gives its memory back
+    };
   }
 
   /** Something changed: draw at the full rate for a moment, starting with the next refresh. */
@@ -786,10 +924,10 @@ export class Engine {
   private fps(now: number): number {
     const { rig } = this;
     return this.pace.fps(now, {
-      busy: !!this.trip || !!this.run || !!rig.fly || rig.hand.on || rig.unsettled() || this.galaxy.refining,
+      busy: (!!this.trip && this.trip.held === null) || !!this.run || !!rig.fly || rig.hand.on || rig.unsettled() || this.galaxy.refining,
       speed: this.speed,
-      turning: this.intro,
-      shimmer: this.shells.film || this.w.sol,
+      turning: this.intro && !this.calm,
+      shimmer: !this.calm && (this.shells.film || this.w.sol),
     });
   }
 
@@ -837,9 +975,9 @@ export class Engine {
 
   /** Frames are running slow: lower the pixel ratio, then the tier. */
   private cheaper(): void {
-    const floor = Math.min(1, (devicePixelRatio || 1) * 0.6);
-    if (Math.min(devicePixelRatio || 1, this.tier.dprMax) * this.dprScale > Math.max(1, floor) + 0.01) {
-      this.dprScale = Math.max(0.6, this.dprScale - 0.15);
+    const ratio = Math.min(devicePixelRatio || 1, this.tier.dprMax) * this.dprScale;
+    if (ratio > 1 && this.dprScale > LEAST) {
+      this.dprScale = Math.max(LEAST, this.dprScale - 0.15);
     } else {
       const t = lowerTier(this.tier);
       if (t) this.setTier(t);
@@ -849,31 +987,34 @@ export class Engine {
   }
 
   frame(now: number): void {
-    const { w, rig, pace } = this;
+    const { w, rig, pace, calm } = this;
     const v = rig.view;
+    this.cutting = false;
     const gap = now - this.prev;
     const dt = Math.max(0, Math.min(0.05, gap / 1000));
     this.prev = now;
     const shown = Math.max(0, Math.min(0.1, gap / 1000)); // the slowest pace is 10 a second
-    w.clock += shown;
+    if (!calm) w.clock += shown;
     pace.step(shown);
     if (gap > GAP) {
       if (this.trip) this.trip.t0 += gap;
       if (rig.fly && this.trip) rig.fly.t0 += gap;
     }
+    if (this.zooming) this.zoom(Math.exp(this.zooming * KEY_ZOOMING * dt));
     if (rig.unsettled()) rig.aim(Math.min(1, dt * 3.2));
     if (this.trip) {
       if (!ride(this.trip, now, dt, w, rig, this.steer)) this.endTrip();
       else this.cues(this.trip, now);
-    } else if (this.intro) w.t += dt * 1000 * LAPSE * pace.drift;
+    } else if (this.intro) w.t += calm ? 0 : dt * 1000 * LAPSE * pace.drift;
     else if (w.live) w.t = Date.now();
     this.runOn(now);
+    const ease = calm ? 1 : Math.min(1, dt * 4);
     if (rig.fly) rig.step(now);
-    else if (this.auto && !this.trip) v.D *= (rig.fit(w.maxR()) / v.D) ** Math.min(1, dt * 4);
+    else if (this.auto && !this.trip) v.D *= (rig.fit(w.maxR()) / v.D) ** ease;
     // The opening keeps Earth framed as the question and the date field settle into place.
-    else if (this.intro && !rig.hand.on) v.D *= (rig.levelD('earth') / v.D) ** Math.min(1, dt * 4);
+    else if (this.intro && !rig.hand.on) v.D *= (rig.levelD('earth') / v.D) ** ease;
     rig.follow(dt);
-    if (!rig.fly && !this.trip && !w.visiting && !rig.hand.on) {
+    if (!rig.fly && !this.trip && !w.visiting && !rig.hand.on && !calm) {
       const k = dt * pace.drift;
       if (this.spin && v.D < 6000) v.th += k * 0.018;
       if (this.steer && v.D > 6000) {
@@ -938,7 +1079,7 @@ export class Engine {
     const key = lineKey(h);
     if (key !== this.said) {
       this.said = key;
-      live.caption(h);
+      live.caption(h, !trip ? 'settled' : trip.held !== null ? 'now' : trip.out || h.id === 'leave' ? 'settled' : 'head');
     }
     live.setAge(trip && ageAt(trip.film, elapsed(trip, now)));
     live.setWhen(w.live || trip?.out ? 'Today' : shortMonthYear(w.t));
@@ -1002,6 +1143,8 @@ export class Engine {
     this.disposed = true;
     this.sleep();
     clearTimeout(this.dim);
+    clearTimeout(this.lost);
+    this.fading?.cancel();
     for (const f of this.cleanup) f();
     this.w.scene.traverse((o) => {
       const m = o as { geometry?: { dispose(): void }; material?: { dispose(): void; map?: { dispose(): void } | null } };

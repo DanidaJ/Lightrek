@@ -1,6 +1,6 @@
 import {
   DataTexture, HalfFloatType, LinearFilter, Matrix3, Matrix4, Mesh, NormalBlending, OrthographicCamera, PerspectiveCamera, PlaneGeometry,
-  Scene, ShaderMaterial, WebGLRenderTarget, type Texture, type WebGLRenderer,
+  Scene, ShaderMaterial, WebGLRenderTarget, type Points, type Texture, type WebGLRenderer,
 } from 'three';
 import { GX, GY, GZ, gal, rd } from '@/astro/frames';
 import { lg, mix, ss } from '@/astro/math';
@@ -52,6 +52,9 @@ export class Galaxy {
   private readonly key = new Float64Array(33);
   private passes = 0;
   private built = false;
+  /** The scattered stars, for thinning: each cloud, the points at its start that always stay, and the tier's share it was made with. */
+  private scattered: { points: Points; keep: number; n: number }[] = [];
+  private share = 1;
   private readonly cam = V();
 
   constructor(private readonly w: World, stars: Stars) {
@@ -83,7 +86,7 @@ export class Galaxy {
   build(map: Texture, img: HTMLImageElement): void {
     const w = this.w;
     this.vol.uMap.value = map;
-    this.key[0] = NaN;
+    this.forget();
 
     const S = img.width, cv = document.createElement('canvas');
     cv.width = cv.height = S;
@@ -100,6 +103,7 @@ export class Galaxy {
     const dec = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 
     // Stars across the whole galaxy, scattered by its light, thicker towards the centre.
+    this.share = w.tier.points;
     const N = Math.round(95000 * w.tier.points), extra = 3400;
     const pos = new Float32Array((N + extra) * 3), col = new Float32Array((N + extra) * 3), far = new Float32Array(N + extra);
     const put = (arr: Float32Array, i: number, p: { x: number; y: number; z: number }) => {
@@ -122,9 +126,10 @@ export class Galaxy {
         i--; // the field stars fill our own neighbourhood
         continue;
       }
-      put(pos, i, gal(X, Y, gau() * (0.16 + 0.95 * Math.exp(-r / 1.5))));
+      const at = extra + i; // after the Clouds and the far sky, so that thinning takes these
+      put(pos, at, gal(X, Y, gau() * (0.16 + 0.95 * Math.exp(-r / 1.5))));
       const l = 0.55 + 0.6 * rnd();
-      for (let c = 0; c < 3; c++) col[i * 3 + c] = dec(Math.min(1, (px[a * 4 + c]! / 255) * l + 0.14));
+      for (let c = 0; c < 3; c++) col[at * 3 + c] = dec(Math.min(1, (px[a * 4 + c]! / 255) * l + 0.14));
     }
     const blob = (c: { x: number; y: number; z: number }, k: number) => {
       const o = V(gau(), gau(), gau()).multiplyScalar(k);
@@ -132,11 +137,11 @@ export class Galaxy {
     };
     const LMC = rd(80.9, -69.8, 163000), SMC = rd(13.2, -72.8, 203000);
     const cloudCol = [dec(0.6), dec(0.68), dec(0.8)], farCol = [dec(0.8), dec(0.76), dec(0.7)];
-    for (let i = N; i < N + extra; i++) {
-      if (i < N + 1700) {
+    for (let i = 0; i < extra; i++) {
+      if (i < 1700) {
         put(pos, i, blob(LMC, 5200));
         col.set(cloudCol, i * 3);
-      } else if (i < N + 2500) {
+      } else if (i < 2500) {
         put(pos, i, blob(SMC, 3600));
         col.set(cloudCol, i * 3);
       } else {
@@ -145,7 +150,7 @@ export class Galaxy {
         col.set(farCol, i * 3);
       }
     }
-    cloud(w, pos, { col, far }, new ShaderMaterial({ ...ADD, uniforms: this.u, vertexShader: GALAXY_VERT, fragmentShader: GALAXY_FRAG }));
+    const disc = cloud(w, pos, { col, far }, new ShaderMaterial({ ...ADD, uniforms: this.u, vertexShader: GALAXY_VERT, fragmentShader: GALAXY_FRAG }));
 
     // The field around the Sun, out to about 13,000 light-years, following the arms. Seen from
     // a few hundred light-years it is a scatter; pulling back, it thickens into the disc.
@@ -160,8 +165,15 @@ export class Galaxy {
       fcol.set([c[0] * l, c[1] * l, c[2] * l], i * 3);
       i++;
     }
-    cloud(w, fpos, { col: fcol, far: ffar }, new ShaderMaterial({ ...ADD, uniforms: this.uf, vertexShader: GALAXY_VERT, fragmentShader: GALAXY_FRAG }));
+    const field = cloud(w, fpos, { col: fcol, far: ffar }, new ShaderMaterial({ ...ADD, uniforms: this.uf, vertexShader: GALAXY_VERT, fragmentShader: GALAXY_FRAG }));
+    this.scattered = [{ points: disc, keep: extra, n: N }, { points: field, keep: 0, n: NF }];
     this.built = true;
+  }
+
+  /** Draw fewer of the scattered stars, after the tier has dropped. They're in no order, so any share of them has the same shape. */
+  thin(): void {
+    const k = Math.min(1, this.w.tier.points / this.share);
+    for (const { points, keep, n } of this.scattered) points.geometry.setDrawRange(0, keep + Math.round(n * k));
   }
 
   /**
@@ -211,6 +223,11 @@ export class Galaxy {
     map.dispose();
     mat.dispose();
     return ms / n / (TRIAL ** 2 / 1e6);
+  }
+
+  /** The kept picture is gone, with everything else the graphics held: draw it again. */
+  forget(): void {
+    this.key[0] = NaN;
   }
 
   /** The volume's own target, a share of the drawing buffer. */

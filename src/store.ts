@@ -5,10 +5,11 @@ import type { StarFacts } from '@/astro/lookback';
 import type { Moment } from '@/lightmap';
 
 /** What the side panel (desktop) or bottom sheet (phone) shows. */
-export type Panel = 'menu' | 'find' | 'star' | 'edit' | 'about' | null;
+export type Panel = 'menu' | 'find' | 'star' | 'edit' | 'words' | 'about' | null;
 
 export type AppState = {
-  status: 'loading' | 'ready' | 'failed' | 'no-webgl';
+  /** 'lost': the browser took the graphics away and hasn't given them back. */
+  status: 'loading' | 'ready' | 'failed' | 'no-webgl' | 'lost';
   /** The first screen: Earth turning and one question. Ends when the trip starts. */
   opening: boolean;
   moments: Moment[];
@@ -18,6 +19,8 @@ export type AppState = {
   /** The scale the camera is at, for the scale buttons; null until the first frame. */
   level: Level | null;
   trip: boolean;
+  /** With reduced motion the trip is a set of stills: which one is up, from 0, and how many there are. */
+  step: { at: number; of: number } | null;
   live: boolean;
   /** The trip's sound. Off unless someone has turned it on. */
   sound: boolean;

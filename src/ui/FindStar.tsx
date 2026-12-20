@@ -88,7 +88,7 @@ export function FindStar({ autoFocus }: { autoFocus: boolean }) {
             autoComplete="off"
             spellCheck={false}
             enterKeyHint="go"
-            className="min-h-tap w-full rounded-control border border-edge bg-sunk pr-3 pl-10 text-ink transition-colors duration-quick placeholder:text-faint focus:border-ink focus:outline-none"
+            className="min-h-tap w-full rounded-control border border-edge bg-sunk pr-3 pl-10 text-ink transition-colors duration-quick placeholder:text-faint focus:border-ink focus:outline-1 focus:-outline-offset-2"
           />
         </label>
         <p className="mt-2 flex items-center gap-2 text-small text-soft">

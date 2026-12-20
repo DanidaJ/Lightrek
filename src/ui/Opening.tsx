@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { dateProblem, fromDate, toDate, type Parts } from '@/astro/dateEntry';
-import { DateField, EMPTY } from './DateField';
+import { DateField, EMPTY, readDateFields } from './DateField';
 import { useApp, useOcclude } from './context';
 import { Button, Wordmark } from './kit';
 import { DURATION, EASE_OUT } from './tokens';
@@ -16,6 +16,8 @@ export function Opening() {
   const [parts, setParts] = useState<Parts>(EMPTY);
   const [tried, setTried] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  /** The page's code is running. Until then the question can be read and the fields filled in, but not sent. */
+  const [awake, setAwake] = useState(false);
   const typed = useRef(false);
   const occlude = useOcclude<HTMLFormElement>();
 
@@ -24,29 +26,41 @@ export function Opening() {
     if (saved && !typed.current) setParts(fromDate(saved));
   }, [saved]);
 
+  // Keep what was typed before the code arrived: React starts from empty fields, and the page may not be.
+  useEffect(() => {
+    setAwake(true);
+    const now = readDateFields(document.querySelector('[data-ask]')!);
+    if (!now) return;
+    typed.current = true;
+    setParts(now);
+  }, []);
+
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
+    if (waiting) return;
     setTried(true);
     const date = toDate(parts);
     if (!date || dateProblem(parts)) return;
-    if (status !== 'ready') setWaiting(true);
+    if (status === 'loading') setWaiting(true);
     app.begin(date);
   };
 
-  const broken = status === 'failed' || status === 'no-webgl';
+  const broken = status === 'failed';
 
   return (
     <motion.main
       className="pointer-events-none fixed inset-0 z-chrome flex h-screen-d flex-col px-safe pt-safe pb-safe"
-      initial={{ opacity: 0 }}
+      // In the page's own HTML, so the question is there to read before any code has run.
+      initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: DURATION.calm, ease: EASE_OUT } }}
-      transition={{ duration: DURATION.slow, ease: EASE_OUT }}
     >
       <Wordmark />
       <form
         ref={occlude}
         data-occlude
+        data-ask
+        data-scene="opening"
         noValidate
         onSubmit={submit}
         aria-labelledby="ask"
@@ -70,12 +84,18 @@ export function Opening() {
             onEnter={() => submit()}
           />
         </div>
-        <Button kind="primary" type="submit" className="mt-3 w-full tab:w-auto tab:px-6" disabled={waiting || broken}>
-          {waiting ? 'Loading the stars…' : 'Follow my light'}
+        <Button kind="primary" type="submit" className="mt-3 w-full tab:w-auto tab:px-6" disabled={!awake || broken} style={awake ? undefined : { opacity: 1 }} aria-disabled={waiting || undefined}>
+          {waiting && !broken ? (
+            <>
+              Loading the stars <span ref={app.live.percentRef} className="tabular" />
+            </>
+          ) : (
+            'Follow my light'
+          )}
         </Button>
-        <p className="mt-3 text-caption text-faint on-sky">
+        <p aria-live="polite" className="mt-3 text-caption text-faint on-sky">
           {status === 'no-webgl'
-            ? 'This map needs WebGL, which this browser has switched off.'
+            ? 'This browser can’t draw the 3D map, so you’ll get your light’s story in words. Your date stays on this device.'
             : status === 'failed'
               ? 'Part of the map didn’t load. Refresh the page to try again.'
               : 'Your date stays on this device.'}

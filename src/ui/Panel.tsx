@@ -8,6 +8,7 @@ import { EditMoment } from './EditMoment';
 import { FindStar } from './FindStar';
 import { Menu } from './Menu';
 import { StarView } from './Star';
+import { InWords } from './Words';
 import { close, useApp, useMedia, useOcclude, type App } from './context';
 import { BackIcon, CloseIcon } from './icons';
 import { IconButton } from './kit';
@@ -43,6 +44,7 @@ function Side({ view, visiting }: Props) {
       <motion.aside
         ref={occlude}
         data-occlude
+        data-panel
         aria-labelledby={id}
         initial={{ x: TRAVEL.panel, opacity: 0 }}
         animate={{ x: 0, opacity: 1 }}
@@ -68,6 +70,7 @@ function Sheet({ view, visiting }: Props) {
     <motion.section
       ref={occlude}
       data-occlude
+      data-panel
       aria-labelledby={id}
       initial={{ y: '100%' }}
       animate={{ y: 0 }}
@@ -103,12 +106,13 @@ function Body({ view, visiting, titleId, desk }: Props & { titleId: string; desk
     if (!(view === 'find' && desk)) title.current?.focus({ preventScroll: true });
   }, [view, desk]);
 
-  const back: View = view === 'find' && visiting ? 'star' : view === 'find' || view === 'edit' || view === 'about' ? 'menu' : null;
+  const back: View = view === 'find' && visiting ? 'star' : view === 'find' || view === 'edit' || view === 'words' || view === 'about' ? 'menu' : null;
   const heading: Record<Props['view'], string> = {
     menu: 'Moments and stars',
     find: 'Find a star',
     star: star ?? '',
     edit: editing === 0 ? 'Your birthday' : editingExists ? 'Change this moment' : 'Add a moment',
+    words: 'Your light in words',
     about: 'What’s real here',
   };
   const content: Record<Props['view'], ReactNode> = {
@@ -116,6 +120,7 @@ function Body({ view, visiting, titleId, desk }: Props & { titleId: string; desk
     find: <FindStar autoFocus={desk} />,
     star: <StarView />,
     edit: <EditMoment key={editing} />,
+    words: <InWords />,
     about: <About />,
   };
 
@@ -141,6 +146,7 @@ function Body({ view, visiting, titleId, desk }: Props & { titleId: string; desk
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: DURATION.quick, ease: EASE_OUT }}
+          data-scroller
           className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4"
         >
           {content[view]}

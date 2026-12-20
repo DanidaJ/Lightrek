@@ -3,6 +3,18 @@ import { LS } from './units';
 /** Whole number with thousands separators: "234,255,953,484,087". */
 export const nf = (n: number): string => Math.floor(n).toLocaleString('en-GB');
 
+const UNITS = [[1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million']] as const;
+
+/** A large number the way it's said: "234 trillion", "2.6 billion". */
+export function big(n: number): string {
+  const [size, name] = UNITS.find(([s]) => n >= s) ?? [1, ''];
+  const v = n / size;
+  return name ? `${v < 10 ? v.toFixed(1) : nf(Math.round(v))} ${name}` : nf(n);
+}
+
+/** Text as it should be read out: long numbers rounded, not recited digit by digit. */
+export const aloud = (s: string): string => s.replace(/\d{1,3}(?:,\d{3}){2,}/g, (n) => 'about ' + big(Number(n.replaceAll(',', ''))));
+
 export const plural = (n: number, word: string): string =>
   nf(n) + ' ' + word + (Math.floor(n) === 1 ? '' : 's');
 

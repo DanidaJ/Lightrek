@@ -4,13 +4,16 @@
 // Writes tests/e2e/ui-out/{size}/{state}.png and an index.html to look through them.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { SIZES, capture, frames, listen, openHeld } from './harness';
+import { NOW, SIZES, capture, frames, listen, openHeld } from './harness';
 
 const OUT = new URL('./ui-out/', import.meta.url);
 const BASE = process.env.BASE ?? 'http://127.0.0.1:3100/';
 const sizes = process.env.SIZE ? SIZES.filter((s) => process.env.SIZE!.split(',').includes(s.name)) : SIZES;
 
-const STATES = ['opening', 'opening-typed', 'trip', 'map', 'menu', 'find', 'star', 'look-back', 'edit', 'galaxy', 'inner-planets', 'past'];
+const STATES = [
+  'loading', 'opening', 'opening-typed', 'trip', 'map', 'menu', 'words', 'find', 'star', 'look-back', 'edit', 'galaxy', 'inner-planets', 'past',
+  'focus', 'steps', 'no-webgl', 'no-webgl-words', 'lost',
+];
 
 test.use({ timezoneId: 'UTC', locale: 'en-GB' });
 
@@ -28,6 +31,9 @@ async function shot(page: Page, size: string, name: string): Promise<void> {
   await frames(page, 1);
   writeFileSync(new URL(`${size}/${name}.png`, OUT), await page.screenshot({ type: 'png' }));
 }
+
+/** Wait for every transition to finish. */
+const still = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
 
 for (const size of sizes) {
   test(`interface at ${size.name} px`, async ({ browser }) => {
@@ -51,6 +57,58 @@ for (const size of sizes) {
       await context.close();
     }
 
+    // Loading: Earth held back, with a birthday already entered.
+    {
+      const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
+      const page = await context.newPage();
+      await page.clock.setFixedTime(NOW);
+      await page.route('**/earth-a-2k.ktx2', () => {});
+      await page.goto(BASE);
+      await page.getByLabel('Day').click();
+      await page.keyboard.type('14032002');
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('button', { name: /Loading the stars\s*6\d%/ })).toBeVisible();
+      await still(page);
+      writeFileSync(new URL(`${size.name}/loading.png`, OUT), await page.screenshot({ type: 'png' }));
+      await context.close();
+    }
+
+    // Reduced motion: the trip in steps. The fourth, past Mars.
+    {
+      const context = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      await openHeld(page, `${BASE}?debug`);
+      await capture(page, `__map.ride(0); __map.engine.step(3)`);
+      await shot(page, size.name, 'steps');
+      await context.close();
+    }
+
+    // A browser that can't draw the map: a picture, and the story in words.
+    {
+      const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
+      const page = await context.newPage();
+      await page.clock.setFixedTime(NOW);
+      await page.addInitScript(() => {
+        const real = HTMLCanvasElement.prototype.getContext as (...a: unknown[]) => unknown;
+        HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {
+          return /webgl/.test(String(a[0])) ? null : real.apply(this, a);
+        } as typeof HTMLCanvasElement.prototype.getContext;
+      });
+      await page.goto(BASE);
+      await expect(page.getByText('This browser can’t draw the 3D map')).toBeVisible();
+      await page.locator('img.still').evaluate((i: HTMLImageElement) => i.decode());
+      await still(page);
+      writeFileSync(new URL(`${size.name}/no-webgl.png`, OUT), await page.screenshot({ type: 'png' }));
+      await page.getByLabel('Day').click();
+      await page.keyboard.type('14032002');
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading', { name: 'Your light has passed 161 stars' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'When were you born?' })).toHaveCount(0);
+      await still(page);
+      writeFileSync(new URL(`${size.name}/no-webgl-words.png`, OUT), await page.screenshot({ type: 'png' }));
+      await context.close();
+    }
+
     // A returning visitor with three moments.
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
     const page = await context.newPage();
@@ -65,6 +123,9 @@ for (const size of sizes) {
 
     await page.getByRole('button', { name: 'Moments and stars' }).click();
     await shot(page, size.name, 'menu');
+    await page.getByRole('button', { name: 'Your light in words', exact: true }).click();
+    await shot(page, size.name, 'words');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     await page.getByRole('button', { name: /Find a star/ }).click();
     await page.getByRole('combobox').fill('ve');
@@ -91,6 +152,19 @@ for (const size of sizes) {
     await shot(page, size.name, 'inner-planets');
     await capture(page, `__map.at('stars', {t: Date.UTC(2010, 5, 1)})`);
     await shot(page, size.name, 'past');
+
+    // Reached with the keyboard: the focus ring, and the short way to the words.
+    await capture(page, `__map.at('stars')`);
+    await page.locator('#sky').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Read your light in words' })).toBeFocused();
+    await shot(page, size.name, 'focus');
+
+    // The graphics gone for good.
+    await page.evaluate(() => (document.getElementById('sky') as HTMLCanvasElement).getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext());
+    await expect(page.getByRole('button', { name: 'Start it again' })).toBeVisible({ timeout: 10_000 });
+    await still(page);
+    writeFileSync(new URL(`${size.name}/lost.png`, OUT), await page.screenshot({ type: 'png' }));
 
     expect(log, 'no console errors or warnings').toEqual([]);
     await context.close();

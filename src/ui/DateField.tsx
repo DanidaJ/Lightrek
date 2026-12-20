@@ -31,6 +31,13 @@ const READ = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long',
 
 export const EMPTY: Parts = { d: '', m: '', y: '' };
 
+/** What's in a form's date fields on the page itself, or null if nothing is. */
+export function readDateFields(form: HTMLElement): Parts | null {
+  const of = (k: Key) => form.querySelector<HTMLInputElement>(`input[data-part="${k}"]`)?.value ?? '';
+  const p = { d: of('d'), m: of('m'), y: of('y') };
+  return p.d || p.m || p.y ? p : null;
+}
+
 export function DateField({
   value,
   onChange,
@@ -130,6 +137,7 @@ export function DateField({
                 ref={(el) => {
                   refs.current[k] = el;
                 }}
+                data-part={k}
                 value={value[k]}
                 onChange={(e) => change(k, e.currentTarget.value)}
                 onKeyDown={(e) => keyDown(k, e)}
@@ -141,7 +149,7 @@ export function DateField({
                 maxLength={f.max}
                 aria-invalid={bad || undefined}
                 enterKeyHint={k === keys[keys.length - 1] ? 'go' : 'next'}
-                className={`${f.width} min-h-tap rounded-control border bg-sunk px-3 text-center text-lead tabular text-ink placeholder:text-faint ${bad ? 'border-ink' : 'border-edge'} transition-colors duration-quick focus:border-ink focus:outline-none`}
+                className={`${f.width} min-h-tap rounded-control border bg-sunk px-3 text-center text-lead tabular text-ink placeholder:text-faint ${bad ? 'border-ink' : 'border-edge'} transition-colors duration-quick focus:border-ink focus:outline-1 focus:-outline-offset-2`}
               />
             </label>
           );

@@ -1,30 +1,34 @@
 // After the trip: one compact bar. The four scales always; the time slider from tablet width up; Replay
 // on desktops. Everything else is in the panel (a side panel on desktops, a bottom sheet below that).
+import type { KeyboardEvent } from 'react';
 import { motion } from 'motion/react';
-import type { Level } from '@/astro/headline';
+import { LEVELS, type Level } from '@/astro/headline';
 import { useApp, useOcclude } from './context';
 import { MenuIcon, ReplayIcon } from './icons';
 import { Button, IconButton } from './kit';
 import { DURATION, EASE_OUT, TRAVEL } from './tokens';
 import { useStore } from './useStore';
 
-const SCALES: [Level, string][] = [['earth', 'Earth'], ['solar', 'Planets'], ['stars', 'Stars'], ['galaxy', 'Milky Way']];
+const NAMES: Record<Level, string> = { earth: 'Earth', solar: 'Planets', stars: 'Stars', galaxy: 'Milky Way' };
+/** How far the arrow and page keys move the time slider, of its 1000: about a month, and about a year. */
+const SLIDE: Record<string, number> = { ArrowLeft: -2, ArrowDown: -2, ArrowRight: 2, ArrowUp: 2, PageDown: -20, PageUp: 20 };
 
 export function Scales({ className = '' }: { className?: string }) {
   const { store, engine } = useApp();
   const level = useStore(store, (s) => s.level);
   return (
     <div role="group" aria-label="How far out you are" className={`flex ${className}`}>
-      {SCALES.map(([l, name]) => (
+      {LEVELS.map((l, i) => (
         <button
           key={l}
           type="button"
           data-level={l}
           aria-pressed={level === l}
+          aria-keyshortcuts={String(i + 1)}
           onClick={() => engine.current?.goLevel(l)}
           className="min-h-tap flex-1 cursor-pointer rounded-control px-2.5 text-small whitespace-nowrap text-soft transition-colors duration-quick ease-out hover:text-ink aria-pressed:bg-raised aria-pressed:font-semibold aria-pressed:text-ink tab:px-3.5 tab:text-body"
         >
-          {name}
+          {NAMES[l]}
         </button>
       ))}
     </div>
@@ -35,6 +39,13 @@ export function Scales({ className = '' }: { className?: string }) {
 export function Time({ className = '' }: { className?: string }) {
   const { store, engine, live } = useApp();
   const isLive = useStore(store, (s) => s.live);
+  const slide = (e: KeyboardEvent<HTMLInputElement>) => {
+    const by = SLIDE[e.key], el = e.currentTarget;
+    if (!by || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    el.value = String(Math.max(0, Math.min(1000, Number(el.value) + by)));
+    engine.current?.scrub(Number(el.value));
+  };
   return (
     <div className={`flex items-center gap-3 ${className}`}>
       <input
@@ -45,6 +56,7 @@ export function Time({ className = '' }: { className?: string }) {
         defaultValue={800}
         aria-label="Move through time"
         ref={live.scrubRef}
+        onKeyDown={slide}
         onChange={(e) => engine.current?.scrub(Number(e.currentTarget.value))}
         className="scrub min-w-24 flex-1"
       />
@@ -65,11 +77,13 @@ export function Bar({ panelOpen }: { panelOpen: boolean }) {
   return (
     <motion.nav
       aria-label="Map controls"
+      data-scene="map"
+      tabIndex={-1}
       initial={{ opacity: 0, y: TRAVEL.bar }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: TRAVEL.bar }}
       transition={{ duration: DURATION.calm, ease: EASE_OUT }}
-      className={`pointer-events-none fixed bottom-0 left-0 z-chrome flex justify-center px-safe pb-safe transition-[right] duration-calm ease-out ${panelOpen ? 'right-0 desk:right-aside' : 'right-0'}`}
+      className={`pointer-events-none fixed bottom-0 outline-none left-0 z-chrome flex justify-center px-safe pb-safe transition-[right] duration-calm ease-out ${panelOpen ? 'right-0 desk:right-aside' : 'right-0'}`}
     >
       <div ref={occlude} data-occlude className="pointer-events-auto w-full rounded-panel border border-line bg-panel p-1 dock-bottom tab:w-auto tab:max-w-full">
         {/* Phones have no room for the slider; while the map shows another time, say so here. */}
@@ -87,7 +101,7 @@ export function Bar({ panelOpen }: { panelOpen: boolean }) {
           <Scales className="flex-1 tab:flex-none" />
           <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-line tab:block" />
           <span className="hidden desk:contents">
-            <IconButton label="Replay the trip" onClick={() => engine.current?.play()}>
+            <IconButton label="Replay the trip" aria-keyshortcuts="Space" onClick={() => engine.current?.play()}>
               <ReplayIcon />
             </IconButton>
           </span>
@@ -96,6 +110,7 @@ export function Bar({ panelOpen }: { panelOpen: boolean }) {
           <button
             type="button"
             aria-expanded={panelOpen}
+            data-opener
             onClick={() => store.set({ panel: store.get().panel ? null : 'menu' })}
             className="inline-flex min-h-tap shrink-0 cursor-pointer items-center gap-2 rounded-control px-3 text-soft transition-colors duration-quick ease-out hover:bg-raised hover:text-ink aria-expanded:bg-raised aria-expanded:text-ink"
           >

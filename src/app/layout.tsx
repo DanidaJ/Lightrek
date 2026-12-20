@@ -3,7 +3,9 @@ import { Hanken_Grotesk, Newsreader } from 'next/font/google';
 import type { ReactNode } from 'react';
 import './globals.css';
 
-const serif = Newsreader({ subsets: ['latin'], style: ['normal', 'italic'], axes: ['opsz'], variable: '--font-newsreader', display: 'swap' });
+const serif = Newsreader({ subsets: ['latin'], axes: ['opsz'], variable: '--font-newsreader', display: 'swap' });
+// Only the map's labels are italic, and the opening has none, so this one can wait until they're written.
+const italic = Newsreader({ subsets: ['latin'], style: 'italic', axes: ['opsz'], variable: '--font-newsreader-italic', display: 'swap', preload: false });
 const sans = Hanken_Grotesk({ subsets: ['latin'], variable: '--font-hanken', display: 'swap' });
 
 export const metadata: Metadata = {
@@ -17,7 +19,7 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${serif.variable} ${sans.variable}`}>
+    <html lang="en" className={`${serif.variable} ${italic.variable} ${sans.variable}`}>
       <body>{children}</body>
     </html>
   );
