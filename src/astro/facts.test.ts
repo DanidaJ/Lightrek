@@ -52,7 +52,7 @@ describe('birthday 14 March 2002', () => {
   });
 
   it('says so in the stars view', () => {
-    const h = headline({ D: 60, t: Date.now(), birth, riding: false, marks, stars, named, voyager: 0 });
+    const h = headline({ D: 60, t: Date.now(), birth, marks, stars, named, voyager: 0 });
     expect(h.head).toBe('Your light has passed 161 stars');
     expect(h.sub.at(-1)).toContain('Next named star: Vega, around March 2027.');
   });

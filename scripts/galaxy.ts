@@ -16,7 +16,7 @@ const TAN11 = Math.tan((11 * Math.PI) / 180);
 const PI = Math.PI;
 const root = new URL('..', import.meta.url);
 const OUT = new URL('public/textures/', root);
-const TMP = join(tmpdir(), 'old-light-galaxy');
+const TMP = join(tmpdir(), 'lightrek-galaxy');
 mkdirSync(TMP, { recursive: true });
 
 // ---- noise: smooth value noise on a lattice, summed in octaves

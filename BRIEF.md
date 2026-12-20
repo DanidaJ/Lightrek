@@ -1,4 +1,4 @@
-# Old Light: turn the prototype into a polished product
+# Lightrek: turn the prototype into a polished product
 
 You are a senior creative developer with strong three.js, GLSL and CSS skills. I'm a solo full-stack developer. I have a working prototype and want it polished to the standard of a studio launch site, without losing what already works.
 

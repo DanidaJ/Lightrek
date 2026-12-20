@@ -1,4 +1,4 @@
-// Every length in Old Light is in light-years.
+// Every length in Lightrek is in light-years.
 
 /** Milliseconds in a Julian year: the year a light-year is defined by. */
 export const YR = 31557600000;

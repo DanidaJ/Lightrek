@@ -7,7 +7,7 @@ const serif = Newsreader({ subsets: ['latin'], style: ['normal', 'italic'], axes
 const sans = Hanken_Grotesk({ subsets: ['latin'], variable: '--font-hanken', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: 'Old Light map',
+  title: 'Lightrek: how far your light has travelled',
   description:
     'A 3D journey from Earth to the Milky Way that shows how far light has travelled since a birthday or any other day. Enter a date, ride the light past the Moon, planets and stars, zoom out to the whole galaxy, add more moments as extra shells, and visit a star to look back at Earth.',
 };

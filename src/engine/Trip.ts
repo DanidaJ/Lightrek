@@ -1,56 +1,58 @@
-import { mix, ss } from '@/astro/math';
-import { PACE_END, pace } from '@/astro/pace';
+import { beatAt, type Film } from '@/astro/film';
+import { mix, ss, turn } from '@/astro/math';
 import { LS } from '@/astro/units';
 import { GAL_TH, type CameraRig } from './CameraRig';
 import { V, type World } from './world';
 
-/** Seconds holding on Earth before the light sets off. */
-export const HOLD = 1.6;
-const RIDE_END = HOLD + PACE_END; // the paced ride ends here (18.8 s)
-const CATCH_UP = 8; // then the clock catches up to today over 8 s
-const PULL_BACK = RIDE_END + CATCH_UP; // 26.8 s: the flight out to the galaxy is queued
-const LINGER = 10.5; // and the trip ends 10.5 s later
+/** The flight out to the whole galaxy: how long after the pull-back it starts, and how long it takes (ms). */
+const PAUSE = 900, FLIGHT = 5600;
+/** The galaxy's angle from above. */
+const GAL_PH = 1.12;
 
 export type TripState = {
   /** performance.now() when the trip began. */
   t0: number;
   /** Camera angle at the start, facing the Sun. */
   th: number;
-  /** Seconds from the birthday to now. */
-  A: number;
+  /** The script: clock, passes and captions. */
+  film: Film;
   /** True once the pull-back to the galaxy has begun. */
   out: boolean;
+  /** How many passes have been sounded. */
+  heard: number;
 };
 
+/** Seconds into the trip. */
+export const elapsed = (trip: TripState, now: number): number => (now - trip.t0) / 1000;
+
+/** What the light has passed since the last caption. */
+export const passed = (trip: TripState, now: number) => beatAt(trip.film, elapsed(trip, now)).marks;
+
+/** The camera's angle `e` seconds in: from facing the Sun round to the galaxy's angle by the pull-back. */
+export const heading = (trip: TripState, e: number): number => trip.th + turn(trip.th, GAL_TH) * ss(3, trip.film.pullBack, e);
+
 /**
- * Ride the birthday's light out: time follows `pace`, the camera frames both Earth and the
- * shell, and after the ride the view pulls back to the whole galaxy.
- * Returns false when the trip is over.
+ * Ride the birthday's light out: the film's clock sets the time, the camera frames both Earth and the
+ * shell, and after the ride the view pulls back to the whole galaxy. `steer` is false once someone has
+ * turned the camera: the angle is theirs from then on. Returns false when the trip is over.
  */
-export function ride(trip: TripState, now: number, w: World, rig: CameraRig, steer: boolean): boolean {
-  const e = (now - trip.t0) / 1000;
-  const T0 = w.times[0]!;
-  const L1 = Math.min(trip.A, 9.5e7);
-  const view = rig.view;
-  if (e < PULL_BACK) {
-    const s = e < HOLD ? 0 : e < RIDE_END ? Math.min(L1, pace(e - HOLD)) : L1 + (trip.A - L1) * (1 - (1 - (e - RIDE_END) / CATCH_UP) ** 1.7);
-    w.t = T0 + s * 1000;
-    const r = s * LS;
-    const D0 = rig.levelD('earth');
-    const own = Math.sqrt(D0 * D0 + rig.fit(r) ** 2);
-    view.D = Math.exp(mix(Math.log(own), Math.log(Math.max(own, rig.fit(w.maxR()))), ss(RIDE_END - 1, PULL_BACK, e)));
+export function ride(trip: TripState, now: number, dt: number, w: World, rig: CameraRig, steer: boolean): boolean {
+  const e = elapsed(trip, now), { film } = trip, view = rig.view;
+  if (e < film.pullBack) {
+    const s = film.since(e);
+    w.t = w.times[0]! + s * 1000;
+    const own = Math.hypot(rig.levelD('earth'), rig.fit(s * LS));
+    view.D = Math.exp(mix(Math.log(own), Math.log(Math.max(own, rig.fit(w.maxR()))), ss(film.rideEnd - 1, film.pullBack, e)));
     if (steer) {
-      view.th += (trip.th + (((GAL_TH - trip.th + 9.4248) % 6.2832) - 3.1416) * ss(3, PULL_BACK, e) - view.th) * 0.08;
-      view.ph += (1.12 - view.ph) * 0.01;
+      view.th += (heading(trip, e) - view.th) * (1 - Math.exp(-dt * 5));
+      view.ph += (GAL_PH - view.ph) * (1 - Math.exp(-dt * 0.6));
     }
-  } else if (!trip.out) {
-    trip.out = true;
-    w.t = Date.now();
-    const dth = ((((GAL_TH - view.th + 9.4248) % 6.2832) + 6.2832) % 6.2832) - 3.1416;
-    rig.flyFrom(now + 900, 5600, { base: V(), D: rig.levelD('galaxy'), th: GAL_TH, ph: 1.12 }, dth);
-  } else {
-    w.t = Date.now();
-    if (e > PULL_BACK + LINGER) return false;
+    return true;
   }
-  return true;
+  w.t = Date.now();
+  if (!trip.out) {
+    trip.out = true;
+    rig.flyFrom(now + PAUSE, FLIGHT, { base: V(), D: rig.levelD('galaxy'), th: GAL_TH, ph: GAL_PH }, turn(view.th, GAL_TH));
+  }
+  return e <= film.end;
 }

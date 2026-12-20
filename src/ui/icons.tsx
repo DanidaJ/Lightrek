@@ -37,3 +37,9 @@ export const PlusIcon = () => (
     <path d="M10 4v12M4 10h12" />
   </Svg>
 );
+export const SoundIcon = ({ on }: { on: boolean }) => (
+  <Svg>
+    <path d="M3.5 7.9v4.2h2.6l3.7 3V4.9l-3.7 3z" />
+    {on ? <path d="M12.6 7.6a3.4 3.4 0 0 1 0 4.8M14.9 5.4a6.5 6.5 0 0 1 0 9.2" /> : <path d="M13 8l4 4M17 8l-4 4" />}
+  </Svg>
+);

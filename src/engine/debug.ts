@@ -42,10 +42,7 @@ export function attachDebug(e: Engine): void {
       e.rig.land();
     },
     settle: () => e.settle(),
-    ride: (s) => {
-      e.start();
-      if (e.trip) e.trip.t0 = performance.now() - s * 1000;
-    },
+    ride: (s) => e.seek(s),
     info: () => ({ n: e.w.stars.length, D: e.rig.view.D, th: e.rig.view.th, ph: e.rig.view.ph, marks: e.marks.map((m) => m.n + ' ' + took(m.r)), tier: e.w.tier.name }),
     look: (d) => {
       e.rig.land();

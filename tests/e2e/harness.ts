@@ -10,9 +10,14 @@ export const SAMPLE = [
   { label: 'Mum was born', date: '1971-11-20' },
 ];
 
-/** Save moments in the page's storage before it loads, as a returning visitor would have them. */
+/**
+ * Save moments in the page's storage before it loads, as a returning visitor would have them. The
+ * prototype uses the same key, so the side-by-side runs start from the same dates.
+ */
 export async function seed(page: Page, moments: { label: string; date: string }[] = SAMPLE): Promise<void> {
-  await page.addInitScript((m) => localStorage.setItem('oldlight-moments', JSON.stringify(m)), moments);
+  await page.addInitScript((m) => {
+    localStorage.setItem('lightrek-moments', JSON.stringify(m));
+  }, moments);
 }
 
 /** The brief's frozen clock, as an instant. */

@@ -1,4 +1,4 @@
-/* Old Light's design tokens and the few rules utilities can't express: the map's canvas, its labels
+/* Lightrek's design tokens and the few rules utilities can't express: the map's canvas, its labels
    (built by the engine, not React) and the safe-area helpers. Everything else is utilities in src/ui. */
 @layer theme, base, components, utilities;
 @import "tailwindcss/preflight.css" layer(base);
@@ -79,6 +79,9 @@
   --spacing-aside: calc(var(--spacing-panel) + var(--edge));
   /* Line length for the caption and the opening. */
   --spacing-measure: 27rem;
+  /* Room kept for the trip's captions (a headline, two lines under it and the age), so the map doesn't
+     shift each time one changes. */
+  --spacing-caption: calc(var(--text-headline) * 1.05 + 6.5rem);
   /* Line length for the look-back sentence. */
   --spacing-wide: 40rem;
   /* The bottom sheet never covers more than this much of the screen. */
@@ -128,7 +131,7 @@
   ::selection { background: var(--color-edge); color: var(--color-ink); }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+    *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; transition-delay: 0s !important; }
   }
 }
 
@@ -150,6 +153,10 @@
     will-change: transform, opacity;
   }
   .tag.on { opacity: 1; }
+  /* The map goes dark for a moment before the trip, and its labels with it. */
+  #sky[data-dim] { opacity: 0; transition-duration: var(--transition-duration-calm); }
+  #tags { transition: opacity var(--transition-duration-calm) var(--ease-out); }
+  #sky[data-dim] ~ #tags { opacity: 0; }
   .tag.dim { color: var(--color-label-dim); }
   .tag.me { font: var(--font-weight-semibold) var(--text-small)/1.2 var(--font-sans); color: var(--c); }
   .tag.me img { display: block; width: 4rem; height: 4rem; object-fit: cover; border-radius: var(--radius-full); border: 2px solid var(--c); margin-bottom: 0.375rem; }
@@ -175,6 +182,15 @@
 
   /* A soft dark halo for words set straight on the map. */
   .on-sky { text-shadow: 0 0 2px var(--color-scene), 0 0 10px var(--color-scene), 0 0 24px var(--color-scene); }
+
+  /* The caption: two layers of words, of which one is up. The old one fades out over the new one, which
+     starts a little later, so there is never a hole nor two lines fighting. Only the one up takes space. */
+  .words { opacity: 0; visibility: hidden; transition: opacity var(--transition-duration-calm) var(--ease-in-out), visibility 0s var(--transition-duration-calm); }
+  .words:not([data-on]) { position: absolute; inset: 0 0 auto; }
+  .words[data-on] { opacity: 1; visibility: visible; transition: opacity var(--transition-duration-slow) var(--ease-out) var(--transition-duration-fade), visibility 0s; }
+  /* The age counting up in the trip. */
+  .age { opacity: 0; transition: opacity var(--transition-duration-slow) var(--ease-in-out); }
+  .age[data-on] { opacity: 1; }
 
   /* The time slider: a thin neutral track and a solid thumb. */
   .scrub { appearance: none; background: transparent; height: var(--spacing-tap); cursor: pointer; }

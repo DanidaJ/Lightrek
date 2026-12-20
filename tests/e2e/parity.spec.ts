@@ -31,7 +31,7 @@ function reviewPage(): string {
     return `<h2>${z.width} × ${z.height}</h2>` + VIEWS.map(([v]) =>
       `<figure><figcaption>${v}: ${pct[v] ?? ''} of pixels differ</figcaption><a href="${z.name}/${v}.png"><img src="${z.name}/${v}.png" loading="lazy" alt="${v} at ${z.name} px: prototype, port, difference"></a></figure>`).join('');
   });
-  return `<!doctype html><meta charset="utf-8"><title>Old Light: before and after</title>
+  return `<!doctype html><meta charset="utf-8"><title>Lightrek: before and after</title>
 <style>body{background:#050f13;color:#f4efe4;font:15px/1.4 system-ui;margin:24px}img{width:100%;height:auto;display:block}
 figure{margin:0 0 28px}figcaption{color:#a9bfc0;margin-bottom:6px}h2{font-weight:500;margin:40px 0 12px}</style>
 <h1>Before and after</h1><p>Each image: the prototype (three.js r147), the product now, and the pixels that differ (red).</p>${sections.join('')}`;

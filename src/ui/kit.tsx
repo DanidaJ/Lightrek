@@ -44,4 +44,4 @@ export function Dot({ colour, hollow = false, className = '' }: { colour: string
 }
 
 /** The wordmark. */
-export const Wordmark = ({ className = '' }: { className?: string }) => <p className={`font-serif text-lead font-medium on-sky ${className}`}>Old Light</p>;
+export const Wordmark = ({ className = '' }: { className?: string }) => <p className={`font-serif text-lead font-medium on-sky ${className}`}>Lightrek</p>;

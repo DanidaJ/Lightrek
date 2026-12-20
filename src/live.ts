@@ -1,8 +1,8 @@
-// The parts of the page the engine rewrites as the map moves, without React: the caption, the date
-// beside the time slider and the slider itself. Components hand their elements over with a ref callback
+// The parts of the page the engine rewrites as the map moves, without React: the caption, the age
+// counting up in the trip, the date beside the time slider and the slider itself. Components hand their elements over with a ref callback
 // wherever they're mounted, and get the current text at once. The interface blocks the map has to keep
 // clear of are registered here too.
-import type { Line } from '@/astro/headline';
+import type { Headline, Line } from '@/astro/headline';
 
 type Ref<E extends HTMLElement> = (el: E | null) => (() => void) | undefined;
 
@@ -18,12 +18,12 @@ function fill(el: HTMLElement, lines: readonly Line[]): void {
 }
 
 export class Live {
-  private head = '';
-  private sub: readonly Line[] = [];
+  private said: Headline = { id: '', head: '', sub: [] };
+  private age: number | null = null;
   private when = 'Today';
   private scrubAt = 800;
-  private readonly heads = new Set<HTMLElement>();
-  private readonly subs = new Set<HTMLElement>();
+  private readonly captions = new Set<HTMLElement>();
+  private readonly ages = new Set<HTMLElement>();
   private readonly whens = new Set<HTMLElement>();
   private readonly scrubs = new Set<HTMLInputElement>();
   /** Interface blocks: the map centres in the space they leave and keeps labels off them. */
@@ -44,8 +44,10 @@ export class Live {
     };
   }
 
-  readonly headRef = this.bind(this.heads, (el) => (el.textContent = this.head));
-  readonly subRef = this.bind(this.subs, (el) => fill(el, this.sub));
+  /** A caption: two layers of words laid over each other, so one can fade out as the next fades in. */
+  readonly captionRef = this.bind(this.captions, (el) => this.say(el, false));
+  /** The age in the trip. The element holds one child for the number, and shows while data-on is set. */
+  readonly ageRef = this.bind(this.ages, (el) => this.tell(el));
   readonly whenRef = this.bind(this.whens, (el) => (el.textContent = this.when));
   readonly scrubRef = this.bind<HTMLInputElement>(this.scrubs, (el) => (el.value = String(this.scrubAt)));
   readonly occludeRef = this.bind(this.occluders, () => {}, () => this.onOccluders?.());
@@ -63,12 +65,37 @@ export class Live {
     }
   }
 
-  /** The caption: a headline and a line under it. */
-  caption(head: string, sub: readonly Line[]): void {
-    this.head = head;
-    this.sub = sub;
-    for (const el of this.heads) el.textContent = head;
-    for (const el of this.subs) fill(el, sub);
+  /** The caption: a headline and a line under it. On a new subject it cross-fades; otherwise it's rewritten in place. */
+  caption(h: Headline): void {
+    const fade = h.id !== this.said.id && this.said.id !== '';
+    this.said = h;
+    for (const el of this.captions) this.say(el, fade);
+  }
+
+  private say(el: HTMLElement, fade: boolean): void {
+    const layers = [...el.children] as HTMLElement[];
+    const up = layers.find((l) => l.hasAttribute('data-on'));
+    const next = fade && up ? layers.find((l) => l !== up)! : (up ?? layers[0]!);
+    const [head, sub] = next.children as unknown as [HTMLElement, HTMLElement];
+    head.textContent = this.said.head;
+    fill(sub, this.said.sub);
+    if (next === up) return;
+    up?.removeAttribute('data-on');
+    up?.setAttribute('aria-hidden', 'true');
+    next.removeAttribute('aria-hidden');
+    next.setAttribute('data-on', '');
+  }
+
+  /** The age counting up, or null for none. It keeps its last number while it fades out. */
+  setAge(age: number | null): void {
+    if (age === this.age) return;
+    this.age = age;
+    for (const el of this.ages) this.tell(el);
+  }
+
+  private tell(el: HTMLElement): void {
+    el.toggleAttribute('data-on', this.age !== null);
+    if (this.age !== null) el.firstElementChild!.textContent = String(this.age);
   }
 
   setWhen(s: string): void {

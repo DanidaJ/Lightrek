@@ -23,7 +23,7 @@ export type Catalogue = {
   name: (i: number) => string;
 };
 
-const MAGIC = 0x314c534f; // 'OLS1'
+const MAGIC = 0x314c534f; // 'OLS1', from the project's first name; a format tag, kept so old files still read
 const HEADER = 16;
 
 const exact = (v: number, k: number): boolean => Math.round(v * k) / k === v && Math.abs(Math.round(v * k)) <= 32767;
@@ -62,7 +62,7 @@ export function encodeStars(rows: readonly StarRow[]): Uint8Array {
 export function decodeStars(data: ArrayBuffer | Uint8Array): Catalogue {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (dv.getUint32(0, true) !== MAGIC) throw new Error('Not an Old Light star file');
+  if (dv.getUint32(0, true) !== MAGIC) throw new Error('Not a Lightrek star file');
   const count = dv.getUint32(4, true);
   const fine = dv.getUint32(8, true);
   const nameCount = dv.getUint32(12, true);

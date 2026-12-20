@@ -19,6 +19,8 @@ export type AppState = {
   level: Level | null;
   trip: boolean;
   live: boolean;
+  /** The trip's sound. Off unless someone has turned it on. */
+  sound: boolean;
   /** The open star's text, and whether we're standing on that star. */
   star: (StarFacts & { visiting: boolean }) | null;
   /** Every named star, nearest first, for the star finder. */

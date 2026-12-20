@@ -13,7 +13,11 @@ export const levelAt = (D: number): Level => (D < 0.03 * AU ? 'earth' : D < 4000
 
 /** A run of text, or a bold one. */
 export type Line = string | { b: string };
-export type Headline = { head: string; sub: Line[] };
+/**
+ * A caption. `id` says what it's about: a caption on something new cross-fades in, while a change
+ * within the same one (a star count going up, a distance) is rewritten in place.
+ */
+export type Headline = { id: string; head: string; sub: Line[] };
 
 export type HeadlineState = {
   /** Camera distance, light-years. */
@@ -22,14 +26,29 @@ export type HeadlineState = {
   t: number;
   /** The birthday, as an instant. */
   birth: number;
-  /** True while the trip is riding the light out (not during the pull-back). */
-  riding: boolean;
   marks: readonly Mark[];
   stars: readonly NearStar[];
   named: readonly NearStar[];
   /** Distance from Earth to Voyager 1 at `t`, light-years. */
   voyager: number;
 };
+
+const list = (names: readonly string[]): string =>
+  names.length < 2 ? (names[0] ?? '') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]!;
+
+/**
+ * The trip's caption once the light has passed `marks`, the things since the last caption. Worlds say
+ * how long after the birth that was. Stars say how far, since the age counting up says when.
+ */
+export function tripHeadline(birth: number, marks: readonly Mark[]): Headline {
+  const last = marks[marks.length - 1];
+  if (!last) return { id: 'leave', head: 'Your light leaves Earth', sub: [monthYear(birth) + '. Nothing in the universe moves faster.'] };
+  return {
+    id: 'past ' + last.n,
+    head: last.h || `Past ${list(marks.map((m) => m.n))}`,
+    sub: [last.r > 1 ? `${list(marks.map((m) => m.r.toFixed(1)))} light-years from Earth.` : `${capital(took(last.r))} after you were born.`],
+  };
+}
 
 export const lineKey = (h: Headline): string => h.head + h.sub.map((x) => (typeof x === 'string' ? x : x.b)).join('');
 
@@ -40,22 +59,18 @@ export function headline(s: HeadlineState): Headline {
   if (L === 'galaxy') {
     const across = Math.max(1, Math.round(r * 2));
     return {
+      id: 'galaxy',
       head: 'This is the Milky Way',
       sub: [`It’s about 100,000 light-years across. Since you were born, your light has filled a bubble ${plural(across, 'light-year')} wide.`],
     };
   }
-  if (s.riding) {
-    const p = s.marks.filter((m) => m.r <= r).pop();
-    const y = Math.floor(r);
-    if (!p) return { head: 'Your light leaves Earth', sub: [monthYear(s.birth) + '. Nothing in the universe moves faster.'] };
-    return { head: p.h || `Past ${p.n}`, sub: [`${capital(took(p.r))} after you were born.`, y >= 1 ? ` You’re ${y} now.` : ''] };
-  }
-  if (r < 0) return { head: 'Your light hasn’t left yet', sub: [`This is ${yearOf(s.t)}, ${span(r)} before you were born.`] };
+  if (r < 0) return { id: 'before', head: 'Your light hasn’t left yet', sub: [`This is ${yearOf(s.t)}, ${span(r)} before you were born.`] };
   if (L === 'earth') {
-    return { head: 'This is where your light set off', sub: [`It left in ${monthYear(s.birth)} and passed the Moon ${took(mark('the Moon').r)} later.`] };
+    return { id: 'earth', head: 'This is where your light set off', sub: [`It left in ${monthYear(s.birth)} and passed the Moon ${took(mark('the Moon').r)} later.`] };
   }
   if (L === 'solar' && s.D > 320 * AU && s.t > VOYAGER_LAUNCHED) {
     return {
+      id: 'voyager',
       head: 'Your light left the planets behind within hours',
       sub: [`Voyager 1 set off in 1977 and has been flying ever since. Light covers the same distance in ${took(s.voyager)}.`],
     };
@@ -63,6 +78,7 @@ export function headline(s: HeadlineState): Headline {
   if (L === 'solar') {
     const n = mark('Neptune');
     return {
+      id: 'planets',
       head: `Your light crossed all this in ${took(n.r).replace(/ \d+ minutes?$/, '')}`,
       sub: [`It passed the Sun ${took(mark('the Sun').r)} after you were born, and Neptune after ${took(n.r)}.`],
     };
@@ -70,6 +86,7 @@ export function headline(s: HeadlineState): Headline {
   const n = countWithin(s.stars, r);
   const nx = nextNamed(s.named, r);
   return {
+    id: 'stars',
     head: n ? `Your light has passed ${plural(n, 'star')}` : 'Your light is still on its way to its first star',
     sub: [
       'It’s ',

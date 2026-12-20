@@ -10,6 +10,7 @@ import { AnimatePresence, MotionConfig } from 'motion/react';
 import type { Engine } from '@/engine/Engine';
 import { loadSaved, save, type Moment } from '@/lightmap';
 import { Live } from '@/live';
+import { Sound } from '@/sound';
 import { createStore, type AppState } from '@/store';
 import { Bar } from './Bar';
 import { Caption, Skip } from './Caption';
@@ -29,6 +30,7 @@ const INITIAL: AppState = {
   level: null,
   trip: false,
   live: true,
+  sound: false,
   star: null,
   stars: [],
 };
@@ -36,6 +38,7 @@ const INITIAL: AppState = {
 export function App() {
   const store = useMemo(() => createStore<AppState>(INITIAL), []);
   const live = useMemo(() => new Live(), []);
+  const sound = useMemo(() => new Sound(), []);
   const engine = useRef<Engine | null>(null);
   /** A birthday entered before the map finished loading, to start with once it has. */
   const queued = useRef<Moment[] | null>(null);
@@ -47,7 +50,12 @@ export function App() {
       store,
       engine,
       live,
+      setSound(on) {
+        store.set({ sound: on });
+        sound.set(on);
+      },
       begin(date) {
+        sound.wake(); // browsers only let a page make sound from a click or a key press
         const now = store.get().moments;
         const moments = now.length ? [{ ...now[0]!, date }, ...now.slice(1)] : [{ label: 'You were born', date }];
         store.set({ moments });
@@ -56,15 +64,16 @@ export function App() {
         else queued.current = moments;
       },
     }),
-    [store, live],
+    [store, live, sound],
   );
 
   useEffect(() => {
     const saved = loadSaved();
     if (saved) store.set({ moments: saved });
+    store.set({ sound: sound.on });
     const abort = new AbortController();
     let made: Engine | null = null;
-    const dom = { canvas: canvas.current!, labels: labels.current!, live };
+    const dom = { canvas: canvas.current!, labels: labels.current!, live, cue: sound.cue };
     const debug = process.env.NODE_ENV !== 'production' || new URLSearchParams(location.search).has('debug');
     import('@/engine/Engine')
       .then(({ Engine }) => Engine.create(dom, store, saved ? { moments: saved } : null, { debug, signal: abort.signal }))
@@ -88,8 +97,9 @@ export function App() {
       abort.abort();
       made?.dispose();
       engine.current = null;
+      sound.dispose();
     };
-  }, [store, live]);
+  }, [store, live, sound]);
 
   const status = useStore(store, (s) => s.status);
   const opening = useStore(store, (s) => s.opening);
@@ -105,16 +115,17 @@ export function App() {
   // On phones an open sheet and the caption together would leave the map a sliver; the sheet wins.
   const caption = !opening && !visiting && (tab || !panelShown);
 
-  // Escape closes the panel, then steps off a star.
+  // Escape skips the trip, closes the panel, then steps off a star.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (panelShown) closePanel(app, visiting);
+      if (trip) engine.current?.endTrip();
+      else if (panelShown) closePanel(app, visiting);
       else if (visiting) engine.current?.shut();
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
-  }, [app, panelShown, visiting]);
+  }, [app, trip, panelShown, visiting]);
 
   return (
     <AppContext.Provider value={app}>
@@ -123,7 +134,7 @@ export function App() {
           id="sky"
           ref={canvas}
           data-ready={status === 'ready' || undefined}
-          className="opacity-0 transition-opacity duration-slow ease-out data-ready:opacity-100"
+          className="opacity-0 transition-opacity duration-slow ease-out not-data-dim:data-ready:opacity-100"
           aria-label="3D map from Earth to the Milky Way. Drag to turn it, scroll or pinch to zoom, tap a star to open it."
         />
         <div id="tags" ref={labels} aria-hidden="true" />

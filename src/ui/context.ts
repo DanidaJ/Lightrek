@@ -9,6 +9,8 @@ export type App = {
   store: AppStore;
   engine: RefObject<Engine | null>;
   live: Live;
+  /** Turn the trip's sound on or off, and remember it. */
+  setSound(on: boolean): void;
   /** Leave the opening with this birthday and start the trip. */
   begin(date: string): void;
 };

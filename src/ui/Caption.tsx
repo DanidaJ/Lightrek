@@ -1,9 +1,11 @@
 // The headline and the line under it, which the engine rewrites as the map moves. During the trip it's
-// all there is, apart from Skip.
+// all there is, with the age counting up below, apart from Skip and the sound.
 import { motion } from 'motion/react';
 import { useApp, useOcclude } from './context';
 import { Button, Wordmark } from './kit';
+import { SoundIcon } from './icons';
 import { DURATION, EASE_OUT } from './tokens';
+import { useStore } from './useStore';
 
 const fade = {
   initial: { opacity: 0 },
@@ -20,26 +22,46 @@ export function Caption({ trip }: { trip: boolean }) {
       {...fade}
       ref={occlude}
       data-occlude
-      className="pointer-events-none fixed top-0 left-0 z-chrome w-full pt-safe pr-safe pl-safe dock-top desk:w-auto desk:dock-left"
+      // The trip is a film: on desktops Earth sits in the middle of the screen with the words over it, and
+      // the map only moves aside once there are controls.
+      className={`pointer-events-none fixed top-0 left-0 z-chrome w-full pt-safe pr-safe pl-safe dock-top desk:w-auto ${trip ? 'desk:dock-none' : 'desk:dock-left'}`}
     >
       <motion.div initial={false} animate={{ opacity: trip ? 0 : 1, height: trip ? 0 : 'auto' }} transition={fade.transition} className="overflow-hidden">
         <Wordmark className="pb-3 tab:pb-4" />
       </motion.div>
-      <h1 ref={live.headRef} className="max-w-wide font-serif text-headline desk:max-w-measure tracking-tight text-balance on-sky" />
-      <p ref={live.subRef} className="mt-2 max-w-wide text-soft desk:max-w-measure on-sky tab:mt-3 tab:text-lead [&_b]:font-medium [&_b]:text-ink" />
+      <div className={trip ? 'min-h-caption' : undefined}>
+        <div ref={live.captionRef} className="relative max-w-wide desk:w-measure">
+          {[0, 1].map((i) => (
+            <div key={i} className="words on-sky">
+              <h1 className="font-serif text-headline tracking-tight text-balance" />
+              <p className="mt-2 text-soft tab:mt-3 tab:text-lead [&_b]:font-medium [&_b]:text-ink" />
+            </div>
+          ))}
+        </div>
+        {trip && (
+          <p ref={live.ageRef} className="age mt-2 font-serif text-lead tabular on-sky tab:mt-3 tab:text-title">
+            You’re <span />
+          </p>
+        )}
+      </div>
     </motion.header>
   );
 }
 
-/** The trip's one control. */
+/** The trip's controls: Skip, and sound for those who want it. */
 export function Skip() {
-  const { engine } = useApp();
+  const { store, engine, setSound } = useApp();
+  const sound = useStore(store, (s) => s.sound);
   const occlude = useOcclude<HTMLDivElement>();
   return (
     <motion.div {...fade} className="pointer-events-none fixed inset-x-0 bottom-0 z-chrome flex justify-center px-safe pb-safe">
-      <div ref={occlude} data-occlude className="pointer-events-auto dock-bottom">
+      <div ref={occlude} data-occlude className="pointer-events-auto flex gap-2 dock-bottom">
         <Button onClick={() => engine.current?.endTrip()} className="px-6">
           Skip
+        </Button>
+        <Button aria-pressed={sound} onClick={() => setSound(!sound)}>
+          <SoundIcon on={sound} />
+          Sound
         </Button>
       </div>
     </motion.div>

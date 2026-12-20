@@ -87,7 +87,7 @@ export function Bar({ panelOpen }: { panelOpen: boolean }) {
           <Scales className="flex-1 tab:flex-none" />
           <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-line tab:block" />
           <span className="hidden desk:contents">
-            <IconButton label="Replay the trip" onClick={() => engine.current?.start()}>
+            <IconButton label="Replay the trip" onClick={() => engine.current?.play()}>
               <ReplayIcon />
             </IconButton>
           </span>

@@ -7,7 +7,15 @@ import { V, v3, type World } from './world';
 
 /** Where the camera looks: a target, a distance in light-years, and two angles. */
 export type View = { base: Vector3; D: number; th: number; ph: number };
-type Flight = { t0: number; ms: number; a: View; to: View; dth: number; way: number };
+type Flight = {
+  t0: number; ms: number; a: View; to: View; dth: number; way: number;
+  /** Carry on if someone turns the camera meanwhile, leaving the angle to them. */
+  steady: boolean;
+  turned: boolean;
+};
+
+/** How far along a flight is, eased at both ends: smootherstep. */
+export const glide = (k: number): number => k * k * k * (k * (6 * k - 15) + 10);
 
 /** The camera's angle when the galaxy is in view. */
 export const GAL_TH = -0.62;
@@ -81,14 +89,18 @@ export class CameraRig {
     return h;
   }
 
-  /** A pointer went down: stop any glide where it is. */
-  press(now: number): void {
+  /**
+   * A pointer went down: stop any glide where it is. While something else is moving the camera
+   * (a flight, or the trip's steering), nothing is taken over until the pointer moves.
+   */
+  press(now: number, steered = false): void {
+    this.hand.held = true;
+    this.hand.last = now;
+    if (this.fly || steered) return;
     const h = this.grab();
-    h.held = true;
     h.vth = h.vph = 0;
     h.th = this.view.th;
     h.ph = this.view.ph;
-    h.last = now;
   }
 
   /** Turn by a drag, and keep a smoothed rate for the glide after release. */
@@ -127,9 +139,9 @@ export class CameraRig {
     this.grab().base = to.clone();
   }
 
-  /** Let go entirely: a flight, the trip or a jump is taking over the view. */
+  /** Let go: a flight, the trip or a jump is taking over the view. A pointer still down can take it back by moving. */
   drop(): void {
-    Object.assign(this.hand, { on: false, held: false, lD: NaN, vth: 0, vph: 0, base: null });
+    Object.assign(this.hand, { on: false, lD: NaN, vth: 0, vph: 0, base: null });
   }
 
   /** Move the view towards the hand's goal. Called once a frame, before `place`. */
@@ -167,7 +179,7 @@ export class CameraRig {
   }
 
   /** Fly to a view. D is interpolated in log space; long moves lift the camera over the gap. */
-  go(to: { base: Vector3; D: number; th: number; ph?: number }, ms?: number): void {
+  go(to: { base: Vector3; D: number; th: number; ph?: number }, ms?: number, steady = false): void {
     this.drop();
     const a: View = { ...this.view, base: this.view.base.clone() };
     let dth = (to.th - a.th) % (2 * Math.PI);
@@ -178,25 +190,33 @@ export class CameraRig {
       Object.assign(this.view, dest, { base: dest.base.clone(), th: a.th + dth });
       return;
     }
-    this.fly = { t0: performance.now(), ms: ms || 1500 + 330 * Math.abs(lg(dest.D / a.D)), a, to: dest, dth, way: a.base.distanceTo(dest.base) };
+    this.fly = { t0: performance.now(), ms: ms || 1500 + 330 * Math.abs(lg(dest.D / a.D)), a, to: dest, dth, way: a.base.distanceTo(dest.base), steady, turned: false };
   }
 
   /** The trip's pull-back to the galaxy: a flight that starts after a pause. */
   flyFrom(t0: number, ms: number, to: View, dth: number): void {
     this.drop();
-    this.fly = { t0, ms, a: { ...this.view, base: V() }, to, dth, way: 0 };
+    this.fly = { t0, ms, a: { ...this.view, base: V() }, to, dth, way: 0, steady: true, turned: false };
+  }
+
+  /** Someone has turned the camera: a steady flight goes on without steering it, any other stops there. */
+  turned(): void {
+    if (this.fly?.steady) this.fly.turned = true;
+    else this.fly = null;
   }
 
   step(now: number): void {
     const f = this.fly;
     if (!f) return;
     const k = Math.max(0, Math.min(1, (now - f.t0) / f.ms));
-    const e = k * k * k * (k * (6 * k - 15) + 10);
+    const e = glide(k);
     const v = this.view;
     v.base.lerpVectors(f.a.base, f.to.base, e);
     v.D = Math.max(f.a.D * (f.to.D / f.a.D) ** e, Math.min(e, 1 - e) * f.way * 0.6);
-    v.th = f.a.th + f.dth * e;
-    v.ph = mix(f.a.ph, f.to.ph, e);
+    if (!f.turned) {
+      v.th = f.a.th + f.dth * e;
+      v.ph = mix(f.a.ph, f.to.ph, e);
+    }
     if (k >= 1) this.fly = null;
   }
 
@@ -205,7 +225,8 @@ export class CameraRig {
     const f = this.fly;
     if (!f) return;
     this.fly = null;
-    Object.assign(this.view, f.to, { base: f.to.base.clone(), th: f.a.th + f.dth });
+    const { th, ph } = this.view;
+    Object.assign(this.view, f.to, { base: f.to.base.clone(), th: f.a.th + f.dth }, f.turned && { th, ph });
   }
 
   /** Set where the map should be centred. On a new screen size it jumps; otherwise it eases there. */

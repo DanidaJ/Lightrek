@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PACE, pace } from './pace';
+import { PACE, PACE_END, pace } from './pace';
 
 describe('trip pacing', () => {
   it('passes through every knot', () => {
@@ -8,7 +8,7 @@ describe('trip pacing', () => {
 
   it('never runs backwards', () => {
     let prev = 0;
-    for (let x = 0; x <= 17.2; x += 0.01) {
+    for (let x = 0; x <= PACE_END; x += 0.01) {
       const v = pace(x);
       expect(v).toBeGreaterThanOrEqual(prev);
       prev = v;

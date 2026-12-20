@@ -15,7 +15,7 @@ import { SOURCES, SRC_DIR, type Source } from './sources.ts';
 
 const root = new URL('..', import.meta.url);
 const OUT = new URL('public/textures/', root);
-const TMP = join(tmpdir(), 'old-light-textures');
+const TMP = join(tmpdir(), 'lightrek-textures');
 mkdirSync(OUT, { recursive: true });
 mkdirSync(TMP, { recursive: true });
 

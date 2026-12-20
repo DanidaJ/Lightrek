@@ -61,7 +61,7 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
     await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'When were you born?' })).toBeHidden();
     await expect(page.getByRole('navigation', { name: 'Map controls' })).toBeHidden();
-    expect(await page.evaluate(() => localStorage.getItem('oldlight-moments'))).toBe('[{"label":"You were born","date":"2002-03-14"}]');
+    expect(await page.evaluate(() => localStorage.getItem('lightrek-moments'))).toBe('[{"label":"You were born","date":"2002-03-14"}]');
     await page.waitForTimeout(3000);
 
     // Skip, then every scale.
@@ -118,7 +118,7 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
     await page.keyboard.type('2007');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Add a moment' })).toBeHidden();
-    expect(await page.evaluate(() => localStorage.getItem('oldlight-moments'))).toContain('{"label":"First day at school","date":"2007-09-01"}');
+    expect(await page.evaluate(() => localStorage.getItem('lightrek-moments'))).toContain('{"label":"First day at school","date":"2007-09-01"}');
     await page.waitForTimeout(1500);
 
     // Escape closes the panel.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the Old Light data files.
+"""Rebuild the Lightrek data files.
 
   python3 build_data.py --hyg hygdata_v41.csv --out ../prototype            # stars.json + galaxy.jpg
   python3 build_data.py --out . --galaxy-size 4096 --only galaxy            # a sharper Milky Way

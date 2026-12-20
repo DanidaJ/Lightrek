@@ -47,7 +47,7 @@ for (const size of sizes) {
       writeFileSync(new URL(`${size.name}/${name}.png`, OUT), await capture(page, run));
     }
     const sections = sizes.map((z) => `<h2>${z.name}</h2>` + ALL.map(([v]) => `<figure><figcaption>${v}</figcaption><img loading="lazy" src="${z.name}/${v}.png"></figure>`).join(''));
-    writeFileSync(new URL('index.html', OUT), `<!doctype html><meta charset="utf-8"><title>Old Light views</title><style>body{background:#050f13;color:#f4efe4;font:15px system-ui;margin:24px}img{width:100%;display:block}figure{margin:0 0 24px}figcaption{color:#a9bfc0}</style>${sections.join('')}`);
+    writeFileSync(new URL('index.html', OUT), `<!doctype html><meta charset="utf-8"><title>Lightrek views</title><style>body{background:#050f13;color:#f4efe4;font:15px system-ui;margin:24px}img{width:100%;display:block}figure{margin:0 0 24px}figcaption{color:#a9bfc0}</style>${sections.join('')}`);
     await context.close();
     expect(log, 'no console errors or warnings').toEqual([]);
   });

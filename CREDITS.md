@@ -1,6 +1,6 @@
 # Credits and licences
 
-Every third-party asset in Old Light, where it came from, and the licence it is used under.
+Every third-party asset in Lightrek, where it came from, and the licence it is used under.
 Add a row whenever a texture, font, sound or data file is added or replaced.
 
 ## Data
@@ -43,7 +43,8 @@ Both are downloaded at build time by `next/font` and served from this site, not 
 
 ## Sound
 
-None yet.
+No recordings or samples. The trip's optional sound (a low bed of tones and a soft note for each thing the light
+passes) is synthesised in the browser by `src/sound/score.ts`: our own work.
 
 ## Code libraries shipped to the browser
 

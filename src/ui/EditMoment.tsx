@@ -32,7 +32,7 @@ export function EditMoment() {
     commit(app, next);
     store.set({ panel: null });
     // A new birthday is a new trip; another moment shows its shell among the stars.
-    if (birthday) engine.current?.start();
+    if (birthday) engine.current?.play();
     else engine.current?.level('stars');
   };
 

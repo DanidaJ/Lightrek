@@ -25,11 +25,18 @@ export function lightMapProblem(x: unknown, now = Date.now()): string | null {
   return null;
 }
 
-const KEY = 'oldlight-moments';
+const KEY = 'lightrek-moments';
+/** Where the prototype, under the project's first name, kept them: read once and moved over. */
+const OLD_KEY = 'oldlight-moments';
 
 /** The reader's saved moments, or null on a first visit. Same storage format as the prototype. */
 export function loadSaved(): Moment[] | null {
   try {
+    const old = localStorage.getItem(OLD_KEY);
+    if (old !== null) {
+      if (localStorage.getItem(KEY) === null) localStorage.setItem(KEY, old);
+      localStorage.removeItem(OLD_KEY);
+    }
     const s: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (Array.isArray(s) && s[0] && typeof s[0].date === 'string' && DATE_RE.test(s[0].date)) {
       const moments = s.slice(0, MAX_MOMENTS).filter((m): m is Moment => !!m && typeof m.label === 'string' && typeof m.date === 'string');

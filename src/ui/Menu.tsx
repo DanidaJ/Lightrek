@@ -27,7 +27,7 @@ export function Menu() {
       {/* The bar holds the time slider from tablet width up, and Replay on desktops. */}
       <Section title="Time" className="desk:hidden">
         <Time className="mb-2 tab:hidden" />
-        <Button onClick={() => engine.current?.start()}>
+        <Button onClick={() => engine.current?.play()}>
           <ReplayIcon />
           Replay the trip
         </Button>

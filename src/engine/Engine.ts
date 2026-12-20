@@ -3,7 +3,8 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { Pipeline } from './Pipeline';
 import { FrameMonitor, lowerTier, pickTier, type Tier } from './Quality';
 import { dateTime, shortMonthYear } from '@/astro/dates';
-import { headline, levelAt, lineKey, type Level } from '@/astro/headline';
+import { ageAt, film } from '@/astro/film';
+import { headline, levelAt, lineKey, tripHeadline, type Level } from '@/astro/headline';
 import { starFacts } from '@/astro/lookback';
 import { clamp, lg, turn } from '@/astro/math';
 import { passes, type Mark } from '@/astro/passes';
@@ -12,9 +13,10 @@ import { nearStars } from '@/astro/stars';
 import { YR } from '@/astro/units';
 import { lightMapProblem, type LightMap, type Moment } from '@/lightmap';
 import type { Live } from '@/live';
+import type { Kind } from '@/sound/score';
 import type { AppStore } from '@/store';
-import { CameraRig, DMIN, GAL_TH, shift } from './CameraRig';
-import { ride, type TripState } from './Trip';
+import { CameraRig, DMIN, GAL_TH, glide, shift } from './CameraRig';
+import { elapsed, heading, passed, ride, type TripState } from './Trip';
 import { Earth } from './layers/Earth';
 import { Galaxy } from './layers/Galaxy';
 import { Labels } from './layers/Labels';
@@ -32,10 +34,21 @@ export type EngineDom = {
   labels: HTMLElement;
   /** The caption, time readouts and interface blocks, wherever React has mounted them. */
   live: Live;
+  /** Told as the trip starts, passes something, pulls back and ends, for the sound. */
+  cue?: (c: Cue) => void;
 };
+
+/** A point in the trip that can be heard. `n` counts the things of that kind passed, from 0; `quick` is a trip cut short. */
+export type Cue = { on: 'start' } | { on: 'pass'; kind: Kind; n: number } | { on: 'out' } | { on: 'end'; quick: boolean };
 
 /** How much faster than real time Earth turns on the opening screen: once round in about two and a half minutes. */
 const LAPSE = 600;
+/** The map dims for this long (ms) before the trip begins, to cover the cut to the birthday's sky. Matches --transition-duration-calm. */
+const DIM = 320;
+/** Leaving the trip early by zooming: the light runs on to today over this long (ms). */
+const RUN_ON = 1200;
+/** A gap between frames longer than this (ms) means the page was hidden: the trip waits rather than skipping ahead. */
+const GAP = 250;
 
 export class NoWebGLError extends Error {}
 
@@ -80,6 +93,10 @@ export class Engine {
   private readonly labels: Labels;
 
   trip: TripState | null = null;
+  /** The map is dimming before the trip: the timer that starts it. */
+  private dim = 0;
+  /** The light running on to today after the trip was cut short: from `s` seconds since birth to `A`. */
+  private run: { t0: number; ms: number; s: number; A: number } | null = null;
   marks: Mark[] = [];
   /** Keep the stars view framed on the largest shell. */
   private auto = true;
@@ -229,7 +246,7 @@ export class Engine {
         (window as { __gal?: number }).__gal = 1;
         await this.loadDetail();
       } catch (err) {
-        if (!this.disposed) console.info('Old Light: some textures did not load', err);
+        if (!this.disposed) console.info('Lightrek: some textures did not load', err);
       }
     };
     if ('requestIdleCallback' in window) requestIdleCallback(() => void go(), { timeout: 500 });
@@ -261,6 +278,7 @@ export class Engine {
   }
 
   private setTime(t: number, live: boolean): void {
+    this.run = null;
     this.w.t = t;
     this.w.live = live;
     this.store.set({ live });
@@ -320,15 +338,15 @@ export class Engine {
     return { th: s + 0.95, ph: 1.2 };
   }
 
-  /** Fly to one of the four scales. */
-  level(l: Level, ms?: number): void {
+  /** Fly to one of the four scales. A `steady` flight carries on if the camera is turned on the way. */
+  level(l: Level, ms?: number, steady = false): void {
     const w = this.w;
     w.visiting = false;
     this.auto = l === 'stars';
     this.steer = true;
     this.sky();
     const angle = l === 'earth' ? this.sunny() : l === 'solar' ? { th: GAL_TH, ph: 1 } : { th: GAL_TH, ph: 1.12 };
-    this.rig.go({ base: V(), D: this.rig.levelD(l), ...angle }, ms);
+    this.rig.go({ base: V(), D: this.rig.levelD(l), ...angle }, ms, steady);
   }
 
   /** The opening screen: Earth turning slowly in sunlight, waiting for a birthday. */
@@ -356,7 +374,7 @@ export class Engine {
   /** Leave the opening with these moments and ride the birthday's light out. */
   begin(moments: readonly Moment[]): void {
     this.setMoments(moments);
-    this.start();
+    this.play();
   }
 
   private leaveOpening(): void {
@@ -364,11 +382,33 @@ export class Engine {
     this.store.set({ opening: false });
   }
 
-  /** Ride the birthday's light out from Earth. */
+  /** Play the trip. The map dims first: the sky of the birthday isn't the sky of today, and Earth faces another way. */
+  play(): void {
+    if (!this.w.times.length || this.dim) return;
+    if (this.calm) {
+      this.start();
+      return;
+    }
+    if (this.trip) this.trip = null;
+    this.w.visiting = false;
+    this.store.set({ opening: false, panel: null, star: null, trip: true });
+    this.dom.canvas.toggleAttribute('data-dim', true);
+    this.dim = window.setTimeout(() => this.start(), DIM);
+  }
+
+  private undim(): void {
+    clearTimeout(this.dim);
+    this.dim = 0;
+    this.dom.canvas.removeAttribute('data-dim');
+  }
+
+  /** Ride the birthday's light out from Earth, at once. */
   start(): void {
     const w = this.w;
     if (!w.times.length) return;
+    this.undim();
     this.leaveOpening();
+    this.prev = performance.now();
     w.picked = null;
     w.visiting = false;
     this.store.set({ panel: null, star: null });
@@ -391,27 +431,54 @@ export class Engine {
     v.th = s.th;
     this.steer = true;
     this.spin = 1;
-    this.setTrip({ t0: performance.now(), th: s.th, A: Math.max(86400, (Date.now() - w.t) / 1000), out: false });
+    const age = Math.max(86400, (Date.now() - w.t) / 1000);
+    this.setTrip({ t0: performance.now(), th: s.th, film: film(age, this.marks), out: false, heard: 0 });
+    this.dom.cue?.({ on: 'start' });
   }
 
+  /** Go straight to `s` seconds into the trip, for tests and screenshots. */
+  seek(s: number): void {
+    this.start();
+    const trip = this.trip;
+    if (!trip) return;
+    trip.t0 = this.prev - s * 1000;
+    trip.heard = trip.film.passes.filter((p) => p.at <= s).length;
+    this.rig.view.th = heading(trip, Math.min(s, trip.film.pullBack));
+    // Past the pull-back, take the view it leaves from and queue the flight, as the ride would have.
+    const out = trip.t0 + trip.film.pullBack * 1000;
+    if (this.prev > out) for (const t of [out - 1, out]) ride(trip, t, 0, this.w, this.rig, false);
+  }
+
+  /**
+   * Leave the trip, for the nearby stars unless told to `stay`. If the light was still on its way it
+   * runs on to today rather than jumping: with the flight out, so it stays in view, or briefly if staying.
+   */
   endTrip(stay = false): void {
+    const { w, trip } = this;
+    const s = trip && !trip.out ? Math.max(0.05, (w.t - w.times[0]!) / 1000) : 0;
+    const over = !!trip && elapsed(trip, performance.now()) >= trip.film.end;
+    this.undim();
+    if (this.intro) this.start(); // cut short while still dimming: there is no view to leave yet
     this.setTrip(null);
     this.setTime(Date.now(), true);
-    if (!stay) this.level('stars');
+    this.dom.cue?.({ on: 'end', quick: !over });
+    if (!stay) this.level('stars', undefined, true);
+    const A = (w.t - w.times[0]!) / 1000;
+    if (s && s < A && !this.calm) this.run = { t0: performance.now(), ms: (!stay && this.rig.fly?.ms) || RUN_ON, s, A };
   }
 
-  /** The Replay / Skip button. */
-  toggleTrip(): void {
-    if (this.trip) this.endTrip();
-    else this.start();
+  /** Carry the light on to today, at the pace of the flight out. */
+  private runOn(now: number): void {
+    const { run, w } = this;
+    if (!run) return;
+    const k = Math.min(1, (now - run.t0) / run.ms);
+    if (k >= 1) this.run = null;
+    else w.t = w.times[0]! + run.s * (run.A / run.s) ** glide(Math.max(0, k)) * 1000;
   }
 
   /** A rail button: leave the trip and any card, and fly to that scale. */
   goLevel(l: Level): void {
-    if (this.trip) {
-      this.setTrip(null);
-      this.setTime(Date.now(), true);
-    }
+    if (this.trip) this.endTrip(true);
     this.w.picked = null;
     this.store.set({ panel: null, star: null });
     this.level(l);
@@ -423,7 +490,7 @@ export class Engine {
 
   /** The time slider, 0..1000. */
   scrub(v: number): void {
-    if (this.trip) this.setTrip(null);
+    if (this.trip) this.endTrip(true);
     const t = this.first() + ((this.last() - this.first()) * v) / 1000;
     const live = Math.abs(t - Date.now()) < 0.12 * YR;
     this.setTime(live ? Date.now() : t, live);
@@ -520,7 +587,7 @@ export class Engine {
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size === 1) moved = 0;
       pinch = 0;
-      rig.press(e.timeStamp);
+      rig.press(e.timeStamp, !!this.trip && this.steer);
     });
     on('pointermove', (e) => {
       const p = pts.get(e.pointerId);
@@ -530,7 +597,7 @@ export class Engine {
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size === 1) {
         if (moved > 5) {
-          if (!this.trip) rig.fly = null;
+          rig.turned();
           this.spin = 0;
           this.steer = false;
           rig.turn(-dx * 0.006, -dy * 0.006, e.timeStamp);
@@ -621,13 +688,20 @@ export class Engine {
   frame(now: number): void {
     const { w, rig } = this;
     const v = rig.view;
-    const dt = Math.min(0.05, (now - this.prev) / 1000);
+    const gap = now - this.prev;
+    const dt = Math.max(0, Math.min(0.05, gap / 1000));
     this.prev = now;
+    if (gap > GAP) {
+      if (this.trip) this.trip.t0 += gap;
+      if (rig.fly && this.trip) rig.fly.t0 += gap;
+    }
     if (rig.unsettled()) rig.aim(Math.min(1, dt * 3.2));
     if (this.trip) {
-      if (!ride(this.trip, now, w, rig, this.steer)) this.endTrip();
+      if (!ride(this.trip, now, dt, w, rig, this.steer)) this.endTrip();
+      else this.cues(this.trip, now);
     } else if (this.intro) w.t = this.openAt[1]! + (now - this.openAt[0]!) * LAPSE;
     else if (w.live) w.t = Date.now();
+    this.runOn(now);
     if (rig.fly) rig.step(now);
     else if (this.auto && !this.trip) v.D *= (rig.fit(w.maxR()) / v.D) ** Math.min(1, dt * 4);
     // The opening keeps Earth framed as the question and the date field settle into place.
@@ -658,20 +732,41 @@ export class Engine {
     this.galaxy.render(this.gl);
     this.pipeline.render(dt);
     this.labels.draw();
-    this.words();
+    this.words(now);
     if (!this.galaxyQueued) this.loadGalaxy();
   }
 
-  private words(): void {
+  /** Tell the sound what has just been passed, and when the view pulls back. */
+  private cues(trip: TripState, now: number): void {
+    const { passes } = trip.film;
+    const kind = (m: Mark): Kind => (m.h ? 'edge' : m.r > 1 ? 'star' : 'world');
+    for (let p = passes[trip.heard]; p && p.at <= elapsed(trip, now); p = passes[trip.heard]) {
+      const k = kind(p.mark);
+      this.dom.cue?.({ on: 'pass', kind: k, n: passes.slice(0, trip.heard).filter((q) => kind(q.mark) === k).length });
+      trip.heard++;
+    }
+    if (trip.out && trip.heard <= passes.length) {
+      this.dom.cue?.({ on: 'out' });
+      trip.heard = passes.length + 1;
+    }
+  }
+
+  private words(now: number): void {
     const { w, trip } = this;
     const live = this.dom.live;
-    if (this.intro || !w.times.length) return;
-    const h = headline({ D: this.rig.view.D, t: w.t, birth: w.times[0]!, riding: !!trip && !trip.out, marks: this.marks, stars: w.stars, named: w.named, voyager: w.voy.length() });
+    if (this.intro || this.dim || !w.times.length) return;
+    const birth = w.times[0]!;
+    // On a flight, say where it's going rather than everything it passes on the way.
+    const D = (!trip && this.rig.fly?.to.D) || this.rig.view.D;
+    const h = trip && !trip.out
+      ? tripHeadline(birth, passed(trip, now))
+      : headline({ D, t: this.run ? Date.now() : w.t, birth, marks: this.marks, stars: w.stars, named: w.named, voyager: w.voy.length() });
     const key = lineKey(h);
     if (key !== this.said) {
       this.said = key;
-      live.caption(h.head, h.sub);
+      live.caption(h);
     }
+    live.setAge(trip && ageAt(trip.film, elapsed(trip, now)));
     live.setWhen(w.live || trip?.out ? 'Today' : shortMonthYear(w.t));
     live.setScrub(clamp(((w.t - this.first()) / (this.last() - this.first())) * 1000, 0, 1000), w.live || !!trip);
     this.store.set({ level: levelAt(this.rig.view.D) });
@@ -683,6 +778,7 @@ export class Engine {
   /** Jump straight to a scale, for screenshots and tests. */
   jump(l: Level, o: { t?: number; D?: number } = {}): void {
     if (!this.w.times.length) return;
+    this.undim();
     this.leaveOpening();
     this.setTrip(null);
     this.rig.fly = null;
@@ -729,6 +825,7 @@ export class Engine {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    clearTimeout(this.dim);
     for (const f of this.cleanup) f();
     this.w.scene.traverse((o) => {
       const m = o as { geometry?: { dispose(): void }; material?: { dispose(): void; map?: { dispose(): void } | null } };

@@ -7,7 +7,7 @@ for (const s of Object.values(SOURCES)) {
   const to = new URL(s.file, SRC_DIR);
   if (existsSync(to)) continue;
   process.stdout.write(`${s.file} … `);
-  const r = await fetch(s.url, { headers: { 'user-agent': 'old-light-build' } });
+  const r = await fetch(s.url, { headers: { 'user-agent': 'lightrek-build' } });
   if (!r.ok) throw new Error(`${s.url}: ${r.status}`);
   const b = Buffer.from(await r.arrayBuffer());
   writeFileSync(to, b);

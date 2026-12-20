@@ -10,5 +10,7 @@ export const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
 
 export const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
 
-/** Shortest signed angle from a to b, in radians. */
-export const turn = (a: number, b: number): number => ((b - a + 9.4248) % 6.2832) - 3.1416;
+const TAU = 2 * Math.PI;
+
+/** Shortest signed angle from a to b, in radians, however many times round either has gone. */
+export const turn = (a: number, b: number): number => ((((b - a) % TAU) + TAU + Math.PI) % TAU) - Math.PI;
