@@ -20,6 +20,11 @@ export const BackIcon = () => (
     <path d="M12 4.5L6.5 10l5.5 5.5" />
   </Svg>
 );
+export const DownIcon = ({ className = '' }: { className?: string }) => (
+  <Svg className={className}>
+    <path d="M5.5 8l4.5 4.5L14.5 8" />
+  </Svg>
+);
 export const SearchIcon = () => (
   <Svg>
     <circle cx="8.75" cy="8.75" r="5.25" />

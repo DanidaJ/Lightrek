@@ -11,8 +11,10 @@ export type App = {
   live: Live;
   /** Turn the trip's sound on or off, and remember it. */
   setSound(on: boolean): void;
-  /** Leave the opening with this birthday and start the trip. */
-  begin(date: string): void;
+  /** Leave the opening with this day, and what it's called, and start the trip. */
+  begin(day: { date: string; label: string }): void;
+  /** Back to the home screen, from wherever the map or the story is. */
+  home(): void;
 };
 
 export const AppContext = createContext<App | null>(null);

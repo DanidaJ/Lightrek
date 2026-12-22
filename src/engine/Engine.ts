@@ -3,7 +3,8 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { FULL, Pace, due, nap } from './Pace';
 import { Pipeline } from './Pipeline';
 import { FrameMonitor, bestTier, fitTier, forcedTier, lowerTier, settleTier, type Tier } from './Quality';
-import { dateTime, shortMonthYear } from '@/astro/dates';
+import { EDGE, MILKY_WAY } from '@/astro/beyond';
+import { agoOf, momentTime, shortMonthYear } from '@/astro/dates';
 import { ageAt, film, stills } from '@/astro/film';
 import { headline, levelAt, lineKey, tripHeadline, type Level } from '@/astro/headline';
 import { starFacts } from '@/astro/lookback';
@@ -12,16 +13,18 @@ import { passes, type Mark } from '@/astro/passes';
 import { decodeStars } from '@/astro/starfile';
 import { nearStars } from '@/astro/stars';
 import { summary, type Summary } from '@/astro/summary';
-import { YR } from '@/astro/units';
+import { RE, YR } from '@/astro/units';
 import { lightMapProblem, type LightMap, type Moment } from '@/lightmap';
 import type { Move } from '@/keys';
 import type { Live } from '@/live';
 import { FIRST, type First, type Part } from '@/loading';
 import type { Kind } from '@/sound/score';
-import { freeSpace } from '@/space';
+import { EARTH_ROOM, fitDistance, freeSpace } from '@/space';
 import type { AppStore } from '@/store';
-import { CameraRig, DMIN, GAL_TH, glide, shift } from './CameraRig';
+import { CameraRig, DMIN, GAL_TH, STARS_D, glide, shift } from './CameraRig';
+import { pose } from './dawn';
 import { elapsed, heading, passed, ride, type TripState } from './Trip';
+import { Cosmos } from './layers/Cosmos';
 import { Earth } from './layers/Earth';
 import { Galaxy } from './layers/Galaxy';
 import { Labels } from './layers/Labels';
@@ -50,6 +53,13 @@ export type Cue = { on: 'start' } | { on: 'pass'; kind: Kind; n: number } | { on
 
 /** How much faster than real time Earth turns on the opening screen: once round in about two and a half minutes. */
 const LAPSE = 600;
+/**
+ * The home screen's view: the Sun this many times Earth's own radius (as seen) from its centre, just past its
+ * edge, up and to the right (radians from the right on screen). Higher on narrow screens, which crop the side.
+ */
+const DAWN = { wide: { off: 1.4, way: 0.61 }, tall: { off: 1.28, way: 1.01 } } as const;
+/** Going between the home screen and the question, the camera swings round Earth over this long (ms). */
+const SWING = 2400;
 /** The map dims for this long (ms) before the trip begins, to cover the cut to the birthday's sky. Matches --transition-duration-calm. */
 const DIM = 320;
 /** Leaving the trip early by zooming: the light runs on to today over this long (ms). */
@@ -70,6 +80,10 @@ const KEY_ZOOM = 1.35, KEY_ZOOMING = 2.2;
 const LEAST = 0.6;
 /** Without its graphics for this long (ms) while someone is looking, the map won't be coming back by itself. */
 const LOST = 4000;
+/** Zooming out stops once the whole observable universe is in view. */
+const FARTHEST = EDGE * 1.12;
+/** A time slider spanning more years than this counts back in powers of ten, so recent years keep their room. */
+const LOG_SPAN = 5000;
 
 export class NoWebGLError extends Error {}
 
@@ -116,6 +130,7 @@ export class Engine {
   private readonly solar: SolarSystem;
   private readonly stars: Stars;
   private readonly galaxy: Galaxy;
+  private readonly cosmos: Cosmos;
   private readonly labels: Labels;
 
   trip: TripState | null = null;
@@ -124,8 +139,9 @@ export class Engine {
   /** The light running on to today after the trip was cut short: from `s` seconds since birth to `A`. */
   private run: { t0: number; ms: number; s: number; A: number } | null = null;
   marks: Mark[] = [];
-  /** Keep the stars view framed on the largest shell. */
+  /** Keep the view framed on the largest shell: the stars view, or the universe's. */
   private auto = true;
+  private autoLevel: Level = 'stars';
   /** Turn towards the galaxy's angle when far out. */
   private steer = true;
   /** Slow idle turn. */
@@ -160,6 +176,10 @@ export class Engine {
   private galaxyQueued = false;
   /** The opening screen: Earth turning, nothing else. */
   private intro = false;
+  /** Which opening screen it is: home looks at the night side with the Sun past Earth's edge; the question, in daylight. */
+  private stage: 'home' | 'ask' = 'home';
+  /** The camera is where the opening put it, and nobody has turned it since. */
+  private posed = false;
   private disposed = false;
   private readonly cleanup: (() => void)[] = [];
 
@@ -187,6 +207,7 @@ export class Engine {
     this.solar = new SolarSystem(w);
     this.stars = new Stars(w);
     this.galaxy = new Galaxy(w, this.stars);
+    this.cosmos = new Cosmos(w);
     this.labels = new Labels(w, dom.labels, this.rings, this.solar.positions, {
       boxes: () => {
         const out: [number, number, number, number][] = [];
@@ -198,6 +219,7 @@ export class Engine {
       },
       earthD: () => this.rig.levelD('earth'),
       riding: () => !!this.trip && !this.trip.out,
+      opening: () => this.intro,
       starCard: () => this.store.get().panel === 'star',
     });
   }
@@ -263,6 +285,7 @@ export class Engine {
     this.bindPace();
     this.bindLoss();
     this.rig.view.D = this.rig.levelD('earth');
+    this.stage = this.store.get().opening === 'ask' ? 'ask' : 'home';
     if (this.store.get().opening || !w.moments.length) this.opening();
     else this.start();
     this.running = !(window as { __hold?: boolean }).__hold;
@@ -308,6 +331,7 @@ export class Engine {
         this.galaxy.build(map, img);
         this.wake();
         (window as { __gal?: number }).__gal = 1;
+        this.buildCosmos();
         await this.loadDetail();
       } catch (err) {
         if (!this.disposed) console.info('Lightrek: some textures did not load', err);
@@ -315,6 +339,19 @@ export class Engine {
     };
     if ('requestIdleCallback' in window) requestIdleCallback(() => void go(), { timeout: 500 });
     else setTimeout(() => void go(), 0);
+  }
+
+  /** Make the universe beyond the Milky Way a piece at a time, whenever the page is idle. */
+  private buildCosmos(): void {
+    const next = () => {
+      if (this.disposed) return;
+      const done = this.cosmos.build();
+      this.wake();
+      if (done) (window as { __cosmos?: number }).__cosmos = 1;
+      else if ('requestIdleCallback' in window) requestIdleCallback(next, { timeout: 400 });
+      else setTimeout(next, 0);
+    };
+    next();
   }
 
   /** Time the device and settle its tier, which only ever goes down from the first guess. */
@@ -373,12 +410,24 @@ export class Engine {
   setMoments(moments: readonly Moment[]): void {
     const w = this.w;
     w.moments = moments.map((m) => ({ ...m }));
-    w.times = w.moments.map((m) => dateTime(m.date));
+    w.times = w.moments.map((m) => momentTime(m.date));
     this.labels.build();
-    this.marks = w.times.length ? passes(w.times[0]!, w.named) : [];
+    this.marks = w.times.length ? this.passes() : [];
     this.shown = '';
     this.said = '';
     this.wake();
+  }
+
+  /** What the first moment's light passes. A moment counted in years ago passes the planets wherever they were. */
+  private passes(): Mark[] {
+    const w = this.w;
+    return passes(w.times[0]!, w.named, agoOf(w.moments[0]!.date) !== null);
+  }
+
+  /** Where the map settles after the trip: among the nearby stars if the whole shell fits there, or as far out as the light has gone. */
+  private home(): Level {
+    const r = this.w.maxR();
+    return r > MILKY_WAY.edge ? 'universe' : this.rig.fit(r) > STARS_D ? 'galaxy' : 'stars';
   }
 
   /**
@@ -403,6 +452,8 @@ export class Engine {
   /** Lay out again, and draw whatever that changed. */
   private refit(): void {
     const { x, y, w, h } = this.rig.want, cleared = this.layout(), to = this.rig.want;
+    // A new window size changes how large Earth looks, so where the Sun must be to sit just past its edge.
+    if (cleared && this.intro && this.posed && !this.rig.fly && !this.rig.hand.on) Object.assign(this.rig.view, this.openingView());
     // Resizing the canvas cleared it: draw again before the screen shows it empty.
     if (cleared && this.running) this.frame(performance.now());
     // A caption growing by a digit moves nothing; only its labels need another look.
@@ -424,7 +475,8 @@ export class Engine {
     const w = this.w;
     this.cut();
     w.visiting = false;
-    this.auto = l === 'stars';
+    this.auto = l === 'stars' || l === 'universe';
+    this.autoLevel = l;
     this.steer = true;
     this.sky();
     const angle = l === 'earth' ? this.sunny() : l === 'solar' ? { th: GAL_TH, ph: 1 } : { th: GAL_TH, ph: 1.12 };
@@ -432,7 +484,26 @@ export class Engine {
     this.wake();
   }
 
-  /** The opening screen: Earth turning slowly in sunlight, waiting for a birthday. */
+  /** Where the opening screen's camera stands: see `stage`. Worked out for the layout the screen is settling into. */
+  private openingView(): { th: number; ph: number } {
+    if (this.stage === 'ask') return this.sunny();
+    const want = this.rig.want, D = fitDistance(RE, want, this.w.H) * EARTH_ROOM;
+    const k = want.h > want.w ? DAWN.tall : DAWN.wide;
+    return pose(this.w.sunD, Math.asin(Math.min(1, RE / D)) * k.off, k.way);
+  }
+
+  /** The opening has moved to the other screen: swing round to its view. */
+  setOpening(stage: 'home' | 'ask'): void {
+    if (stage === this.stage) return;
+    this.stage = stage;
+    if (!this.intro) return;
+    this.posed = true;
+    this.sky();
+    this.rig.swing(this.openingView(), SWING);
+    this.wake();
+  }
+
+  /** The opening screen: Earth turning slowly, waiting for a day to follow. */
   private opening(): void {
     const w = this.w, v = this.rig.view;
     this.intro = true;
@@ -446,11 +517,36 @@ export class Engine {
     this.steer = false;
     this.auto = false;
     this.sky();
-    const s = this.sunny();
+    const s = this.openingView();
+    this.posed = true;
     v.base.set(0, 0, 0);
     v.D = this.rig.levelD('earth');
     v.th = s.th;
     v.ph = s.ph;
+  }
+
+  /**
+   * Back to the home screen from the map, a star or the trip: the map fades out and comes back as Earth at
+   * dawn, waiting for a day. The moments are kept, so the question starts from the last one.
+   */
+  goHome(): void {
+    if (this.intro) return;
+    if (this.trip) this.dom.cue?.({ on: 'end', quick: true });
+    this.cut();
+    this.undim();
+    this.run = null;
+    this.setTrip(null);
+    this.stage = 'home';
+    this.store.set({ opening: 'home', panel: null, star: null });
+    const arrive = () => {
+      this.undim();
+      this.opening();
+      this.wake();
+    };
+    // Calm: the old picture cross-fades into the new one. Otherwise the map dims, as it does before a trip.
+    if (this.calm || !this.running) return arrive();
+    this.dom.canvas.toggleAttribute('data-dim', true);
+    this.dim = window.setTimeout(arrive, DIM);
   }
 
   /** Leave the opening with these moments and ride the birthday's light out. */
@@ -495,7 +591,7 @@ export class Engine {
     w.picked = null;
     w.visiting = false;
     this.store.set({ panel: null, star: null });
-    this.marks = passes(w.times[0]!, w.named);
+    this.marks = this.passes();
     this.setTime(w.times[0]!, false);
     this.sky();
     this.rig.fly = null;
@@ -562,15 +658,15 @@ export class Engine {
   endTrip(stay = false): void {
     const { w, trip } = this;
     this.cut();
-    const s = trip && !trip.out ? Math.max(0.05, (w.t - w.times[0]!) / 1000) : 0;
+    const s = trip && !trip.out ? Math.max(0.05, w.elapsed() / 1000) : 0;
     const over = !!trip && elapsed(trip, performance.now()) >= trip.film.end - 1e-6;
     this.undim();
     if (this.intro) this.start(); // cut short while still dimming: there is no view to leave yet
     this.setTrip(null);
     this.setTime(Date.now(), true);
     this.dom.cue?.({ on: 'end', quick: !over });
-    if (!stay) this.level('stars', undefined, true);
-    const A = (w.t - w.times[0]!) / 1000;
+    if (!stay) this.level(this.home(), undefined, true);
+    const A = w.elapsed() / 1000;
     if (s && s < A && !this.calm) this.run = { t0: performance.now(), ms: (!stay && this.rig.fly?.ms) || RUN_ON, s, A };
   }
 
@@ -580,7 +676,7 @@ export class Engine {
     if (!run) return;
     const k = Math.min(1, (now - run.t0) / run.ms);
     if (k >= 1) this.run = null;
-    else w.t = w.times[0]! + run.s * (run.A / run.s) ** glide(Math.max(0, k)) * 1000;
+    else w.since(run.s * (run.A / run.s) ** glide(Math.max(0, k)) * 1000);
   }
 
   /** A rail button: leave the trip and any card, and fly to that scale. */
@@ -598,7 +694,7 @@ export class Engine {
   /** The time slider, 0..1000. */
   scrub(v: number): void {
     if (this.trip) this.endTrip(true);
-    const t = this.first() + ((this.last() - this.first()) * v) / 1000;
+    const t = this.slid(v);
     const live = Math.abs(t - Date.now()) < 0.12 * YR;
     this.setTime(live ? Date.now() : t, live);
   }
@@ -609,6 +705,20 @@ export class Engine {
 
   private last(): number {
     return Date.now() + 25 * YR;
+  }
+
+  /** The instant at slider position v (0..1000): even steps of time, or for a long span, of years back from the end in powers of ten. */
+  private slid(v: number): number {
+    const a = this.first(), b = this.last(), span = (b - a) / YR;
+    if (span <= LOG_SPAN) return a + ((b - a) * v) / 1000;
+    return b - ((span + 1) ** (1 - v / 1000) - 1) * YR;
+  }
+
+  /** The slider position for instant t: the inverse of `slid`. */
+  private slider(t: number): number {
+    const a = this.first(), b = this.last(), span = (b - a) / YR;
+    if (span <= LOG_SPAN) return ((t - a) / (b - a)) * 1000;
+    return (1 - Math.log(Math.max(0, b - t) / YR + 1) / Math.log(span + 1)) * 1000;
   }
 
   /** Open a star's card. */
@@ -758,7 +868,7 @@ export class Engine {
       w.picked = null;
       this.store.set({ panel: null, star: null });
     }
-    this.rig.zoom(k, w.visiting ? 0.4 : DMIN, this.rig.fit(62000));
+    this.rig.zoom(k, w.visiting ? 0.4 : DMIN, this.rig.fit(FARTHEST));
   }
 
   /** A key that steers the map went down or came up: the arrows turn it, + and - zoom. */
@@ -1009,10 +1119,15 @@ export class Engine {
     else if (w.live) w.t = Date.now();
     this.runOn(now);
     const ease = calm ? 1 : Math.min(1, dt * 4);
+    // A flight that only turns the camera leaves the framing below to carry on.
+    const flying = !!rig.fly && !rig.fly.turnOnly;
+    if (rig.hand.on) this.posed = false;
     if (rig.fly) rig.step(now);
-    else if (this.auto && !this.trip) v.D *= (rig.fit(w.maxR()) / v.D) ** ease;
-    // The opening keeps Earth framed as the question and the date field settle into place.
-    else if (this.intro && !rig.hand.on) v.D *= (rig.levelD('earth') / v.D) ** ease;
+    if (!flying) {
+      if (this.auto && !this.trip) v.D *= (rig.levelD(this.autoLevel) / v.D) ** ease;
+      // The opening keeps Earth framed as the question and the date field settle into place.
+      else if (this.intro && !rig.hand.on) v.D *= (rig.levelD('earth') / v.D) ** ease;
+    }
     rig.follow(dt);
     if (!rig.fly && !this.trip && !w.visiting && !rig.hand.on && !calm) {
       const k = dt * pace.drift;
@@ -1043,6 +1158,7 @@ export class Engine {
     this.lookBack.update();
     this.stars.update();
     this.galaxy.update();
+    this.cosmos.update();
     this.galaxy.render(this.gl);
     this.pipeline.smooth(v.D < SMOOTH);
     this.pipeline.render(dt);
@@ -1083,7 +1199,7 @@ export class Engine {
     }
     live.setAge(trip && ageAt(trip.film, elapsed(trip, now)));
     live.setWhen(w.live || trip?.out ? 'Today' : shortMonthYear(w.t));
-    live.setScrub(clamp(((w.t - this.first()) / (this.last() - this.first())) * 1000, 0, 1000), w.live || !!trip);
+    live.setScrub(clamp(this.slider(w.t), 0, 1000), w.live || !!trip);
     this.store.set({ level: levelAt(this.rig.view.D) });
     if (w.picked && this.store.get().panel === 'star') this.facts();
   }
@@ -1116,7 +1232,7 @@ export class Engine {
     this.rig.settle();
     if (this.trip || this.rig.hand.on) return;
     if (this.intro) v.D = this.rig.levelD('earth');
-    else if (this.auto) v.D = this.rig.fit(this.w.maxR());
+    else if (this.auto) v.D = this.rig.levelD(this.autoLevel);
   }
 
   /** Centre the view on a planet or the Moon, for close looks from the console. */

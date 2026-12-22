@@ -1,4 +1,4 @@
-// Getting there: Earth on screen within 2.5 seconds on 4G and 1.5 MB, with the question long before it and
+// Getting there: Earth on screen within 2.5 seconds on 4G and 1.5 MB, with the first words long before it and
 // the real progress shown meanwhile. And getting back, when the browser takes the graphics away.
 import { expect, test, type Page } from '@playwright/test';
 import { NOW, capture, listen, openHeld, seed } from './harness';
@@ -25,7 +25,7 @@ test('Earth is there within 2.5 seconds on 4G and 1.5 MB', async ({ browser }) =
   await page.addInitScript(() => {
     const T = ((window as unknown as { __T: Record<string, number | number[]> }).__T = { ask: 0, seen: 0, shares: [] as number[] });
     const look = () => {
-      const h = document.getElementById('ask'), sky = document.getElementById('sky'), ring = document.querySelector('[role=progressbar]');
+      const h = document.getElementById('home-title'), sky = document.getElementById('sky'), ring = document.querySelector('[role=progressbar]');
       if (!T.ask && h && getComputedStyle(h.closest('main')!).opacity === '1') T.ask = performance.now();
       if (ring) (T.shares as number[]).push(Number(ring.getAttribute('aria-valuenow')));
       // Half way through fading in, Earth is plainly there.
@@ -38,7 +38,7 @@ test('Earth is there within 2.5 seconds on 4G and 1.5 MB', async ({ browser }) =
   await page.waitForFunction(() => (window as unknown as { __T: { seen: number } }).__T.seen, null, { timeout: 30_000 });
   const T = await page.evaluate(() => (window as unknown as { __T: { ask: number; seen: number; shares: number[] } }).__T);
   const bytes = got.filter(([t]) => t <= t0 + T.seen / 1000).reduce((s, [, n]) => s + n, 0);
-  console.log(`question ${(T.ask / 1000).toFixed(2)} s, Earth ${(T.seen / 1000).toFixed(2)} s, ${(bytes / 1e6).toFixed(2)} MB`);
+  console.log(`words ${(T.ask / 1000).toFixed(2)} s, Earth ${(T.seen / 1000).toFixed(2)} s, ${(bytes / 1e6).toFixed(2)} MB`);
   expect(T.seen).toBeLessThan(2500);
   expect(bytes).toBeGreaterThan(5e5);
   expect(bytes).toBeLessThan(1.5e6);
@@ -49,14 +49,14 @@ test('Earth is there within 2.5 seconds on 4G and 1.5 MB', async ({ browser }) =
   await context.close();
 });
 
-test('a birthday entered while the map loads is kept, and shows how far it has got', async ({ page }) => {
+test('a day entered while the map loads is kept, and shows how far it has got', async ({ page }) => {
   let go = () => {};
   const held = new Promise<void>((r) => (go = r));
   await page.route('**/earth-a-2k.ktx2', async (route) => {
     await held;
     await route.continue();
   });
-  // Hold the page's code back as well, so the first digits are typed into plain HTML.
+  // Hold the page's code back as well: the words are there to read, but Begin waits for it.
   let run = () => {};
   const code = new Promise<void>((r) => (run = r));
   await page.route('**/_next/static/chunks/*.js', async (route) => {
@@ -66,11 +66,13 @@ test('a birthday entered while the map loads is kept, and shows how far it has g
   const log = listen(page);
   await page.clock.setFixedTime(NOW);
   await page.goto(BASE, { waitUntil: 'commit' });
+  await expect(page.getByRole('heading', { name: 'Lightrek', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Begin' })).toBeDisabled();
+  run();
+  await expect(page.getByRole('button', { name: 'Begin' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Begin' }).click();
   await page.getByLabel('Day', { exact: true }).fill('14');
   await page.getByLabel('Month', { exact: true }).fill('03');
-  await expect(page.getByRole('button', { name: 'Follow my light' })).toBeDisabled();
-  run();
-  await expect(page.getByRole('button', { name: 'Follow my light' })).toBeEnabled();
   await page.getByLabel('Year', { exact: true }).pressSequentially('2002');
   await expect(page.getByText('14 March 2002')).toBeVisible();
   await page.keyboard.press('Enter');
@@ -124,7 +126,7 @@ test('the map comes back as it was when the graphics do', async ({ page }) => {
   const log = listen(page);
   await openHeld(page, `${BASE}?debug`);
   await grab(page);
-  for (const level of ['earth', 'solar', 'stars', 'galaxy']) {
+  for (const level of ['earth', 'solar', 'stars', 'galaxy', 'universe']) {
     const view = `__map.engine.w.clock = 5; __map.at('${level}')`; // the Sun's shimmer at the same point each time
     // The framing follows the caption, which this changes, and the bar's highlight takes a moment to move.
     await capture(page, view);
@@ -152,7 +154,8 @@ test('losing the graphics mid-trip pauses it, and if they stay away there is a w
   await seed(page);
   await page.goto(`${BASE}?debug`);
   await expect(page.locator('#sky[data-ready]')).toBeVisible({ timeout: 60_000 });
-  await page.getByRole('button', { name: 'Follow my light' }).click();
+  await page.getByRole('button', { name: 'Begin' }).click();
+  await page.getByRole('button', { name: 'Follow the light' }).click();
   await expect(page.getByRole('heading', { name: 'Past the Sun' })).toBeVisible({ timeout: 20_000 });
   await grab(page);
   const since = () => page.evaluate(() => {

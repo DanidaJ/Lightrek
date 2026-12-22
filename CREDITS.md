@@ -9,6 +9,8 @@ Add a row whenever a texture, font, sound or data file is added or replaced.
 |---|---|---|---|
 | `data/stars.json` | [HYG database](https://codeberg.org/astronexus/hyg) v4.1 (astronexus), trimmed by `scripts/build_data.py` to stars within 112 light-years plus naked-eye stars beyond (changes listed in `data/LICENSE.md`) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Share-alike: this trimmed file stays under CC BY-SA 4.0. |
 | `public/data/stars.bin` | Made from `data/stars.json` by `scripts/pack-stars.ts`, with no values changed (checked by a test) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | An adaptation of HYG, so the same licence. Credited in the product under “What’s real here”. |
+| `src/astro/beyond.ts` (galaxies and clusters beyond the Milky Way) | Positions, distances and sizes as published for each object (looked up on Wikipedia, which cites the surveys, December 2026) | Facts, not copyrightable; no files copied | 20 objects, typed in by hand. The web of galaxies around them in `src/engine/layers/Cosmos.ts` is generated, an illustration; the product says so. No survey catalogue is shipped: 2MRS was considered, but its files ask not to be redistributed. |
+| `src/astro/cosmos.ts` (how far old light has got) | Flat ΛCDM with Planck 2018 parameters (H0 67.66 km/s/Mpc, Ωm 0.3111; [Planck Collaboration 2020, A&A 641, A6](https://doi.org/10.1051/0004-6361/201833910)) | Published values | Computed in code. |
 
 ## Images
 

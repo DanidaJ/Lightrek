@@ -7,10 +7,10 @@ import { dateProblem, localeOrder, parseDate, toDate, type Order, type Parts } f
 
 type Key = keyof Parts;
 
-const FIELD: Record<Key, { label: string; placeholder: string; max: number; width: string; auto: string }> = {
-  d: { label: 'Day', placeholder: 'DD', max: 2, width: 'w-16', auto: 'bday-day' },
-  m: { label: 'Month', placeholder: 'MM', max: 9, width: 'w-18', auto: 'bday-month' },
-  y: { label: 'Year', placeholder: 'YYYY', max: 4, width: 'w-22', auto: 'bday-year' },
+const FIELD: Record<Key, { label: string; placeholder: string; max: number; width: string }> = {
+  d: { label: 'Day', placeholder: 'DD', max: 2, width: 'w-16' },
+  m: { label: 'Month', placeholder: 'MM', max: 9, width: 'w-18' },
+  y: { label: 'Year', placeholder: 'YYYY', max: 4, width: 'w-22' },
 };
 
 const ORDER: Record<Order, Key[]> = { dmy: ['d', 'm', 'y'], mdy: ['m', 'd', 'y'], ymd: ['y', 'm', 'd'] };
@@ -31,19 +31,11 @@ const READ = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long',
 
 export const EMPTY: Parts = { d: '', m: '', y: '' };
 
-/** What's in a form's date fields on the page itself, or null if nothing is. */
-export function readDateFields(form: HTMLElement): Parts | null {
-  const of = (k: Key) => form.querySelector<HTMLInputElement>(`input[data-part="${k}"]`)?.value ?? '';
-  const p = { d: of('d'), m: of('m'), y: of('y') };
-  return p.d || p.m || p.y ? p : null;
-}
-
 export function DateField({
   value,
   onChange,
   legend,
   showLegend = true,
-  forBirthday = false,
   showProblem = false,
   onEnter,
 }: {
@@ -51,8 +43,6 @@ export function DateField({
   onChange(p: Parts): void;
   legend: string;
   showLegend?: boolean;
-  /** Lets the browser offer a saved birthday. */
-  forBirthday?: boolean;
   /** Show what's wrong even before the reader has left the fields, after a submit. */
   showProblem?: boolean;
   onEnter?(): void;
@@ -144,7 +134,7 @@ export function DateField({
                 onPaste={paste}
                 onFocus={(e) => e.currentTarget.select()}
                 inputMode="numeric"
-                autoComplete={forBirthday ? f.auto : 'off'}
+                autoComplete="off"
                 placeholder={f.placeholder}
                 maxLength={f.max}
                 aria-invalid={bad || undefined}

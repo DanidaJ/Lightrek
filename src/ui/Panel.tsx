@@ -111,7 +111,7 @@ function Body({ view, visiting, titleId, desk }: Props & { titleId: string; desk
     menu: 'Moments and stars',
     find: 'Find a star',
     star: star ?? '',
-    edit: editing === 0 ? 'Your birthday' : editingExists ? 'Change this moment' : 'Add a moment',
+    edit: editing === 0 ? 'Your day' : editingExists ? 'Change this moment' : 'Add a moment',
     words: 'Your light in words',
     about: 'What’s real here',
   };

@@ -4,13 +4,13 @@ import { actionFor, moveFor } from './keys';
 const map = { field: false, control: false, scroller: false };
 
 describe('the map’s keys', () => {
-  it('turn, zoom, jump between the four scales, and start or skip the trip', () => {
+  it('turn, zoom, jump between the five scales, and start or skip the trip', () => {
     expect(actionFor('ArrowLeft', map)).toEqual({ do: 'move', move: 'left' });
     expect(actionFor('ArrowUp', map)).toEqual({ do: 'move', move: 'up' });
     expect(actionFor('+', map)).toEqual({ do: 'move', move: 'in' });
     expect(actionFor('-', map)).toEqual({ do: 'move', move: 'out' });
-    expect(['1', '2', '3', '4'].map((k) => actionFor(k, map))).toEqual(['earth', 'solar', 'stars', 'galaxy'].map((level) => ({ do: 'level', level })));
-    expect(actionFor('5', map)).toBeNull();
+    expect(['1', '2', '3', '4', '5'].map((k) => actionFor(k, map))).toEqual(['earth', 'solar', 'stars', 'galaxy', 'universe'].map((level) => ({ do: 'level', level })));
+    expect(actionFor('6', map)).toBeNull();
     expect(actionFor('a', map)).toBeNull();
     expect(actionFor(' ', map)).toEqual({ do: 'trip' });
   });

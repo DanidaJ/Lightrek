@@ -1,4 +1,5 @@
 import { Color, PerspectiveCamera, Scene, Vector3, AdditiveBlending } from 'three';
+import { reach } from '@/astro/cosmos';
 import type { Vec3 } from '@/astro/frames';
 import type { NearStar } from '@/astro/stars';
 import { MOMENT_COLOURS, YR } from '@/astro/units';
@@ -41,12 +42,33 @@ export class World {
   readonly free = { w: 1, h: 1, x: 0, y: 0 };
 
   /** The instant shown, and whether it follows the real clock. */
-  t = Date.now();
+  get t(): number {
+    return this.instant;
+  }
+  set t(v: number) {
+    this.instant = v;
+    this.lead = null;
+  }
   live = true;
+  private instant = Date.now();
+  /**
+   * How long after the first moment the instant shown is (ms), when it was set that way by `since`. An instant
+   * billions of years back is only exact to the nearest 16 seconds or so, so its light, measured from it, would
+   * grow in jumps rather than by the light-second.
+   */
+  private lead: number | null = null;
   /** Seconds of picture drawn so far: the clock the shimmer of the light runs on. It waits while nothing is drawn. */
   clock = 0;
   moments: Moment[] = [];
-  times: number[] = [];
+  /** When each moment's light left, as instants. */
+  get times(): number[] {
+    return this.left;
+  }
+  set times(v: number[]) {
+    this.left = v;
+    this.lead = null;
+  }
+  private left: number[] = [];
   /** Shell radii in light-years, read by the star shader; −9 for no shell. */
   readonly rad = new Float32Array(5).fill(-9);
   readonly colours = MOMENT_COLOURS.map((c) => new Color(c));
@@ -71,13 +93,28 @@ export class World {
     return out.copy(p).sub(this.tgt).multiplyScalar(this.inv);
   }
 
-  /** Light-years travelled by moment i's light at instant t. */
-  R(i: number, t = this.t): number {
-    return (t - this.times[i]!) / YR;
+  /** Show the instant `ms` after the first moment's light left, kept exact however long ago that was. */
+  since(ms: number): void {
+    this.instant = this.left[0]! + ms;
+    this.lead = ms;
+  }
+
+  /** How long after the first moment's light left the instant shown is, in ms. */
+  elapsed(): number {
+    return this.lead ?? this.instant - this.left[0]!;
+  }
+
+  /**
+   * How far moment i's light is from Earth at instant t (by default the one shown), in light-years: further
+   * than it has travelled, once space has stretched.
+   */
+  R(i: number, t?: number): number {
+    const ms = t !== undefined ? t - this.left[i]! : this.lead !== null ? this.lead + (this.left[0]! - this.left[i]!) : this.instant - this.left[i]!;
+    return reach(ms / YR);
   }
 
   maxR(): number {
-    return Math.max(5.5, ...this.times.map((T) => (this.t - T) / YR));
+    return Math.max(5.5, ...this.times.map((_, i) => this.R(i)));
   }
 
   /** How much room the map has, 0.4..1, for things that should thin out on small screens. */

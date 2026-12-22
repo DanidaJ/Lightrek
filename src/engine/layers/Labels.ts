@@ -1,10 +1,11 @@
 import { Vector3, type Quaternion } from 'three';
 import { GC, armAt, rd, type Vec3 } from '@/astro/frames';
+import { CLUSTERS, EDGE, GALAXIES, MAGELLANIC, farAt } from '@/astro/beyond';
 import { VOYAGER_LAUNCHED } from '@/astro/ephemeris';
 import { earthAsSeen } from '@/astro/lookback';
 import { FAMOUS } from '@/astro/stars';
 import { AU, MOMENT_COLOURS, RE } from '@/astro/units';
-import { nf, plural } from '@/astro/wording';
+import { nf, plural, said } from '@/astro/wording';
 import type { Ring } from './Rings';
 import { ORIGIN, type Star, type World } from '../world';
 
@@ -37,6 +38,8 @@ export type LabelContext = {
   earthD(): number;
   /** True while the trip is riding out. */
   riding(): boolean;
+  /** True before the trip, while Earth is all there is to see and needs no name. */
+  opening(): boolean;
   /** Whether the star card is open. */
   starCard(): boolean;
 };
@@ -104,19 +107,22 @@ export class Labels {
     this.pick = this.tag('pick');
     this.home = this.tag('pick');
     const G = (n: string, p: Vec3, a: number, b: number, c = 'body', o: Partial<Fixed> = {}): Fixed => ({ tag: this.tag(c, n), p, a, b, ...o });
-    this.here = G('You are here', ORIGIN, 1100, 1e9, 'here', { wide: true });
+    this.here = G('You are here', ORIGIN, 1100, Infinity, 'here', { wide: true });
     this.entries = [
       G('Sun', w.sunP, 0.02 * AU, 2500 * AU, 'body', { wide: true }),
       ...this.bodies.map((b) => (b.moon ? G('Moon', b.p, 0.0004 * AU, 0.05 * AU) : G(b.name, b.p, 0.02 * AU, 700 * AU))),
       G('Voyager 1', w.voy, 150 * AU, 9000 * AU, 'body', { voyager: true }),
       G('Oort cloud, predicted', rd(40, 55, 9000 * AU), 0.14, 3, ''),
       // Set on the galaxy's bright light, so these get a faint backing as well as the halo.
-      G('Galactic centre', GC, 14000, 1e9, 'body far'),
-      G('Perseus Arm', armAt(9.95, -42), 26000, 1e9, 'far'),
-      G('Sagittarius Arm', armAt(7.03, 62), 26000, 1e9, 'far'),
-      G('Scutum–Centaurus Arm', armAt(4.96, -95), 26000, 1e9, 'far'),
-      G('Outer Arm', armAt(14.1, 38), 26000, 1e9, 'far'),
-      G('Large Magellanic Cloud', rd(80.9, -69.8, 163000), 60000, 1e9, 'far'),
+      G('Galactic centre', GC, 14000, 1.2e6, 'body far'),
+      G('Perseus Arm', armAt(9.95, -42), 26000, 8e5, 'far'),
+      G('Sagittarius Arm', armAt(7.03, 62), 26000, 8e5, 'far'),
+      G('Scutum–Centaurus Arm', armAt(4.96, -95), 26000, 8e5, 'far'),
+      G('Outer Arm', armAt(14.1, 38), 26000, 8e5, 'far'),
+      ...MAGELLANIC.map((m, i) => G(m.name, farAt(m), i ? 1e5 : 60000, 3e6, 'far')),
+      // Beyond: each named once it's far enough off to share the view with others, until they crowd together.
+      ...[...GALAXIES, ...CLUSTERS].map((f) => G(f.name, farAt(f), f.d / 14, f.d * 22, 'far')),
+      G('Edge of the observable universe', rd(0, 20, EDGE), 7e9, Infinity, 'far'),
     ];
     for (const ring of this.ring.rings) this.entries.push({ tag: this.tag('ring'), ring });
     for (const n of FAMOUS) {
@@ -201,7 +207,7 @@ export class Labels {
     else hide(this.pick);
     if (!w.visiting) {
       text(this.home, 'Earth');
-      if (D < 900 && D > 11 * RE && hp) put(this.home, D < 600 * RE ? [hp[0], hp[1], Math.max(11, (RE / D) * H * 1.25)] : hp);
+      if (!this.ctx.opening() && D < 900 && D > 11 * RE && hp) put(this.home, D < 600 * RE ? [hp[0], hp[1], Math.max(11, (RE / D) * H * 1.25)] : hp);
       else hide(this.home);
     }
     const here = this.here;
@@ -236,7 +242,7 @@ export class Labels {
           hide(tag);
           continue;
         }
-        const n = ring.k ? nf(k * ring.k) + ' light-years' : plural(k, ring.n);
+        const v = k * (ring.k ?? 0), n = ring.k ? (v >= 1e6 ? said(v) : nf(v)) + ' light-years' : plural(k, ring.n);
         if (tag.el.textContent !== n) tag.el.textContent = n;
         const p = this.p.set(0.5, 0, 0.866).applyQuaternion(this.ring.q).multiplyScalar(k * ring.s);
         put(tag, this.proj(w.at(p, p)));

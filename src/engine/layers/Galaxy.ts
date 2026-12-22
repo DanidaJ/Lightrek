@@ -241,12 +241,15 @@ export class Galaxy {
     const G = ss(lg(900), lg(14000), w.L);
     const room = w.room();
     const uK = ss(lg(0.15), lg(3), w.L);
-    u.uA.value = mix(mix(0.35, 0.15, uK), 0.6 * room, G);
-    u.uF.value = 0.55 * ss(lg(12000), lg(60000), w.L);
+    // From millions of light-years away the galaxy is a smudge among others, drawn with them instead.
+    const gone = 1 - ss(lg(3e6), lg(2.5e7), w.L);
+    u.uA.value = mix(mix(0.35, 0.15, uK), 0.6 * room, G) * gone;
+    // The far sky stands in for other galaxies until the real ones are near enough to draw.
+    u.uF.value = 0.55 * ss(lg(12000), lg(60000), w.L) * (1 - ss(lg(3e5), lg(2.5e6), w.L));
     uf.uA.value = 1.3 * ss(lg(120), lg(1500), w.L) * (1 - ss(lg(9000), lg(40000), w.L)) * mix(1, room, G);
     // The glow of unresolved stars: none near home, where the sky is the real stars; it gathers as
     // the view pulls back past a thousand light-years, while the field of stars thickens.
-    this.show.uA.value = this.built ? ss(lg(2500), lg(40000), w.L) : 0;
+    this.show.uA.value = this.built ? ss(lg(2500), lg(40000), w.L) * gone : 0;
     this.quad.visible = this.built && this.show.uA.value > 0.001;
   }
 

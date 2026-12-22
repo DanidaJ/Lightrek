@@ -14,3 +14,5 @@ export const BREAKPOINT = { tab: 44, desk: 60 } as const;
 
 export const DESK = `(width >= ${BREAKPOINT.desk}rem)`;
 export const TAB = `(width >= ${BREAKPOINT.tab}rem)`;
+/** A mouse or trackpad: the stylesheet's mouse variant. */
+export const MOUSE = '(hover: hover) and (pointer: fine)';

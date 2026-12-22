@@ -31,6 +31,7 @@ async function open(browser: Browser, o: BrowserContextOptions = {}, before?: ()
 }
 const loaded = (page: Page) => page.waitForFunction(() => (window as unknown as Win).__tex === 1, null, { timeout: 60_000 });
 async function enter(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Begin' }).click();
   await page.getByLabel('Day', { exact: true }).click();
   await page.keyboard.type('14032002');
   await page.keyboard.press('Enter');
@@ -39,8 +40,17 @@ async function enter(page: Page): Promise<void> {
 test('the keyboard does everything the pointer does', async ({ browser }) => {
   const { context, page, log } = await open(browser);
   await loaded(page);
+  // Space on the home screen goes to the question, and with a mouse about, the first date field has focus.
+  await page.keyboard.press('Space');
+  await expect(page.getByLabel('Day', { exact: true })).toBeFocused();
+  // Escape goes back home, and focus to the way in.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Begin' })).toBeFocused();
+  await page.keyboard.press('Enter');
   // Digits and minus belong to the date while it's being typed.
-  await enter(page);
+  await expect(page.getByLabel('Day', { exact: true })).toBeFocused();
+  await page.keyboard.type('14032002');
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible();
   expect(await focused(page), 'focus goes to the trip, not back to the top').toContain('The trip');
 
@@ -49,8 +59,8 @@ test('the keyboard does everything the pointer does', async ({ browser }) => {
   await expect(bar(page)).toBeVisible();
   await expect.poll(() => focused(page)).toBe('Map controls');
 
-  // 1 to 4.
-  for (const [key, level, D] of [['1', 'earth', 2e-9], ['4', 'galaxy', 6e4], ['2', 'solar', 1e-2], ['3', 'stars', 60]] as const) {
+  // 1 to 5. Light still in the Milky Way: the universe is shown out past the Coma Cluster.
+  for (const [key, level, D] of [['1', 'earth', 2e-9], ['4', 'galaxy', 6e4], ['5', 'universe', 1e9], ['2', 'solar', 1e-2], ['3', 'stars', 60]] as const) {
     await page.keyboard.press(key);
     await expect(page.locator(`[data-level="${level}"]`)).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
     await expect.poll(async () => Math.abs(Math.log10((await info(page)).D / D)), { timeout: 15_000 }).toBeLessThan(1);
@@ -179,8 +189,12 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
   test(`every control shows its focus at ${size.name} px`, async ({ browser }) => {
     const { context, page, log } = await open(browser, { viewport: { width: size.width, height: size.height } });
     await loaded(page);
-    expect(await unseen(page, 4), 'the opening').toEqual([]);
-    await enter(page);
+    expect(await unseen(page, 1), 'home').toEqual([]);
+    await page.getByRole('button', { name: 'Begin' }).click();
+    expect(await unseen(page, 8), 'the question').toEqual([]);
+    await page.getByLabel('Day', { exact: true }).click();
+    await page.keyboard.type('14032002');
+    await page.keyboard.press('Enter');
     await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible();
     expect(await unseen(page, 2), 'the trip').toEqual([]);
     await page.keyboard.press('Escape');
@@ -226,7 +240,7 @@ test('a screen reader hears the trip, then one caption at a time, and has it all
     'Past the Moon.', 'Past the Sun.', 'Past Mars.', 'Past Jupiter.', 'Past Saturn.', 'Past Uranus.', 'Past Neptune and Voyager 1.',
     'Into the Oort cloud.', 'Past Proxima Centauri.', 'Past Sirius.', 'Past Procyon.', 'Past Altair.',
     'Your light has passed 161 stars. It’s about 234 trillion km from home and still going. Next named star: Vega, around March 2027.',
-    'This is the Milky Way. It’s about 100,000 light-years across. Since you were born, your light has filled a bubble 50 light-years wide.',
+    'This is the Milky Way. It’s about 100,000 light-years across. So far, your light has filled a bubble 50 light-years wide.',
     'Your light has passed 161 stars. It’s about 234 trillion km from home and still going. Next named star: Vega, around March 2027.',
   ]);
   // The distance goes on counting on screen without being read out again.
@@ -352,13 +366,13 @@ for (const size of SIZES) {
     await up(page, 'Your light has passed 161 stars');
     await expect(page.getByRole('heading', { name: 'Your light has passed 161 stars' })).toBeFocused();
     const main = page.locator('[data-scene="words"]');
-    for (const line of ['14 March 2002', 'after 1.4 seconds', 'after 11 hours 40 minutes', 'around March 2027', 'From Vega, Earth tonight looks as it did in November 2001. You won’t be born for another 3 months.'])
+    for (const line of ['14 March 2002', 'after 1.4 seconds', 'after 11 hours 40 minutes', 'around March 2027', 'From Vega, Earth tonight looks as it did in November 2001. Your light won’t leave for another 3 months.'])
       await expect(main).toContainText(line);
     await expect(still).toBeVisible();
     // The words never run under the picture, nor off the side.
     const fits = await main.evaluate((m) => m.scrollWidth <= m.clientWidth);
     expect(fits).toBe(true);
-    await page.getByRole('button', { name: 'Try another birthday' }).click();
+    await page.getByRole('button', { name: 'Try another day' }).click();
     await expect(page.getByLabel('Year', { exact: true })).toHaveValue('2002');
     // three.js says once that it couldn't make a context; nothing else goes wrong.
     expect(log.filter((l) => !/Error creating WebGL context/.test(l))).toEqual([]);

@@ -1,9 +1,9 @@
 // The parts of the page that are rewritten as things happen, without React: how much has loaded, the
-// caption, the age counting up in the trip, the date beside the time slider and the slider itself.
+// caption, the years counting up in the trip, the date beside the time slider and the slider itself.
 // Components hand their elements over with a ref callback wherever they're mounted, and get the current
 // text at once. The interface blocks the map has to keep clear of are registered here too.
 import type { Headline, Line } from '@/astro/headline';
-import { aloud } from '@/astro/wording';
+import { aloud, bigYears } from '@/astro/wording';
 
 type Ref<E extends HTMLElement> = (el: E | null) => (() => void) | undefined;
 
@@ -66,7 +66,7 @@ export class Live {
 
   /** A caption: two layers of words laid over each other, so one can fade out as the next fades in. */
   readonly captionRef = this.bind(this.captions, (el) => this.say(el, false));
-  /** The age in the trip. The element holds one child for the number, and shows while data-on is set. */
+  /** The years since the light left, in the trip: "24 years later". It shows while data-on is set. */
   readonly ageRef = this.bind(this.ages, (el) => this.tell(el));
   /** A live region, for screen readers. */
   readonly voiceRef = this.bind(this.voices, (el) => (el.textContent = this.spoken));
@@ -145,7 +145,7 @@ export class Live {
     next.setAttribute('data-on', '');
   }
 
-  /** The age counting up, or null for none. It keeps its last number while it fades out. */
+  /** The years counting up, or null for none. It keeps its last number while it fades out. */
   setAge(age: number | null): void {
     if (age === this.age) return;
     this.age = age;
@@ -154,7 +154,7 @@ export class Live {
 
   private tell(el: HTMLElement): void {
     el.toggleAttribute('data-on', this.age !== null);
-    if (this.age !== null) el.firstElementChild!.textContent = String(this.age);
+    if (this.age !== null) el.textContent = bigYears(this.age) + ' later';
   }
 
   setWhen(s: string): void {

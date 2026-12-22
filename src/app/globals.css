@@ -68,6 +68,9 @@
   --text-headline--line-height: 1.05;
   --text-display: clamp(2rem, 1rem + 3.4vw, 3.75rem);
   --text-display--line-height: 1.06;
+  /* The home screen's title, set under Earth like a film's. */
+  --text-hero: clamp(2.25rem, 1rem + 4.2vw, 4.5rem);
+  --text-hero--line-height: 1.02;
 
   /* Spacing: a 4 px step for padding and gaps, and named sizes for layout. */
   --spacing: 0.25rem;
@@ -84,7 +87,7 @@
   /* Room kept for the trip's captions (a headline, two lines under it and the age), so the map doesn't
      shift each time one changes. */
   --spacing-caption: calc(var(--text-headline) * 1.05 + 6.5rem);
-  /* Line length for the look-back sentence. */
+  /* Line length for the look-back sentence, and the home screen's column. */
   --spacing-wide: 40rem;
   /* The bottom sheet never covers more than this much of the screen. */
   --spacing-sheet: 72dvh;
@@ -186,7 +189,7 @@
     padding: 0.125rem 0.4375rem; border-radius: var(--radius-full); text-shadow: none;
     background: color-mix(in oklab, var(--color-scene) 62%, transparent);
   }
-  /* "You are here": neutral, with a dot in the birthday's colour for the light. */
+  /* "You are here": neutral, with a dot in the first moment's colour for the light. */
   .tag.here {
     display: flex; align-items: center; gap: 0.4375rem;
     font: var(--font-weight-semibold) var(--text-small)/1 var(--font-sans); color: var(--color-ink);
@@ -207,8 +210,13 @@
   .words { opacity: 0; visibility: hidden; transition: opacity var(--transition-duration-calm) var(--ease-in-out), visibility 0s var(--transition-duration-calm); }
   .words:not([data-on]) { position: absolute; inset: 0 0 auto; }
   .words[data-on] { opacity: 1; visibility: visible; transition: opacity var(--transition-duration-slow) var(--ease-out) var(--transition-duration-fade), visibility 0s; }
-  /* The age counting up in the trip. */
+  /* The years counting up in the trip. */
   .age { opacity: 0; transition: opacity var(--transition-duration-slow) var(--ease-in-out); }
+
+  /* The home screen's words arrive one after another, rising a little. In the stylesheet rather than
+     Motion so it plays before any code has run. --i is each part's place in the order, from 0. */
+  @keyframes rise { from { opacity: 0; translate: 0 calc(var(--spacing) * 2); } }
+  .rise { animation: rise var(--transition-duration-slow) var(--ease-out) both; animation-delay: calc(var(--i, 0) * var(--transition-duration-quick) / 2); }
   .age[data-on] { opacity: 1; }
 
   /* The loading ring, drawn round to --p of the way. It eases between the steps the files arrive in. */
@@ -243,6 +251,12 @@
 /* The sheet's own bottom padding: content clears the home bar. */
 @utility pb-home { padding-bottom: max(calc(var(--spacing) * 4), env(safe-area-inset-bottom)); }
 @utility h-screen-d { height: 100dvh; }
+/* The screen below the opening's wordmark: what scrolls there passes under nothing. */
+@utility below-mark {
+  --mark: calc(max(var(--spacing-edge), env(safe-area-inset-top)) + var(--text-lead) * var(--text-lead--line-height));
+  top: var(--mark);
+  height: calc(100dvh - var(--mark));
+}
 @utility max-h-sheet { max-height: min(var(--spacing-sheet), calc(100dvh - env(safe-area-inset-top) - var(--spacing-edge) * 2)); }
 @utility dock-none { --dock: none; }
 @utility dock-top { --dock: top; }

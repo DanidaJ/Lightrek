@@ -1,5 +1,6 @@
 // The interface's few building blocks. Neutral throughout: colour is kept for moments.
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
+import { useApp } from './context';
 
 type Kind = 'primary' | 'secondary' | 'quiet';
 
@@ -43,5 +44,26 @@ export function Dot({ colour, hollow = false, className = '' }: { colour: string
   );
 }
 
-/** The wordmark. */
-export const Wordmark = ({ className = '' }: { className?: string }) => <p className={`font-serif text-lead font-medium on-sky ${className}`}>Lightrek</p>;
+/** A one-line text field. */
+export const FIELD = 'min-h-tap w-full rounded-control border border-edge bg-sunk px-3 text-ink placeholder:text-faint transition-colors duration-quick focus:border-ink focus:outline-1 focus:-outline-offset-2';
+
+/** The wordmark, as the way home. Its tap area reaches past the letters without moving anything round it. */
+export function Wordmark({ className = '' }: { className?: string }) {
+  const app = useApp();
+  return (
+    <p className={`font-serif text-lead font-medium on-sky ${className}`}>
+      <button
+        type="button"
+        aria-label="Lightrek, home"
+        onClick={(e) => {
+          // Let go of focus first, so it moves on to the home screen rather than staying here as this fades out.
+          e.currentTarget.blur();
+          app.home();
+        }}
+        className="pointer-events-auto -mx-2 -my-2.5 block w-fit cursor-pointer rounded-control px-2 py-2.5 transition-colors duration-quick ease-out hover:bg-raised"
+      >
+        Lightrek
+      </button>
+    </p>
+  );
+}

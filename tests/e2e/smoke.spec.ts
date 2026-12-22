@@ -1,5 +1,5 @@
 // The site as people use it: the render loop running, no debug hook, a first visit with nothing saved.
-// Goes from the opening question through the trip to every part of the interface, and fails on any
+// Goes from the home screen and the question through the trip to every part of the interface, and fails on any
 // console error or warning. Also checks the loading order: the galaxy is only requested once Earth's
 // textures have arrived.
 import { expect, test, type Page } from '@playwright/test';
@@ -30,10 +30,34 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
     await page.clock.setFixedTime(NOW);
     await page.goto(SITE);
 
-    // The opening: one question, one date field, one button.
-    await expect(page.getByRole('heading', { name: 'When were you born?' })).toBeVisible();
+    // Home: what this is, and one way in. Then the question: which day.
+    await expect(page.getByRole('heading', { name: 'Lightrek', exact: true })).toBeVisible();
+    await expect(page.getByText('Any day, measured in light-years.', { exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => typeof (window as { __map?: unknown }).__map)).toBe('undefined');
-    await expect(page.getByRole('button', { name: 'Follow my light' })).toBeVisible();
+    await expect(page.getByText(/^[\d,]+ km$/)).toBeVisible();
+    // At 2 seconds, light has passed the Moon and is counting down to the Sun's distance.
+    await expect(page.getByText(/^Past the Moon\. It reaches the Sun in (\d+ min )?\d+ s\.$/)).toBeVisible();
+    await page.getByRole('button', { name: 'Begin' }).click();
+    await expect(page.getByRole('heading', { name: 'Choose a day' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Follow the light' })).toBeVisible();
+    // Back, and Escape, go home again; Begin comes back to the question.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Begin' })).toBeFocused();
+    await page.getByRole('button', { name: 'Begin' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: 'Lightrek', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Begin' }).click();
+    // An idea from history brings its date; one of your own only names the day.
+    await page.getByRole('button', { name: /The Moon landing/ }).click();
+    await expect(page.getByText('20 July 1969')).toBeVisible();
+    await expect(page.getByLabel('What happened?')).toHaveValue('The Moon landing');
+    // It says what is followed: the light that left that day, not the Moon or the astronauts.
+    await expect(page.getByText(/^You’ll follow the light that left Earth that day, now 5\d light-years away\./)).toBeVisible();
+    await page.getByRole('button', { name: 'A birthday' }).click();
+    await expect(page.getByLabel('What happened?')).toHaveValue('A birthday');
+    await page.getByRole('button', { name: 'A birthday' }).click();
+    await expect(page.getByLabel('What happened?')).toHaveValue('');
+    await expect(page.getByText(/You’ll follow the light/)).toHaveCount(0);
 
     // Typing moves from field to field; the date is read back in words.
     await page.getByLabel('Day', { exact: true }).click();
@@ -41,7 +65,7 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
     await expect(page.getByLabel('Month', { exact: true })).toBeFocused();
     await page.keyboard.type('02');
     await page.keyboard.type('2001');
-    await page.getByRole('button', { name: 'Follow my light' }).click();
+    await page.getByRole('button', { name: 'Follow the light' }).click();
     await expect(page.getByText('That day doesn’t exist.')).toBeVisible();
     // A whole date pasted into any field fills all three, in any common form.
     await paste(page, 'Year', '1 July 1990');
@@ -57,11 +81,11 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
     expect(seen.findIndex((s) => /^galaxy-\dk\.ktx2 requested$/.test(s))).toBeGreaterThan(seen.indexOf('earth-a-2k.ktx2 finished'));
 
     // Going on starts the trip: the caption and Skip, nothing else. The date is stored as YYYY-MM-DD.
-    await page.getByRole('button', { name: 'Follow my light' }).click();
+    await page.getByRole('button', { name: 'Follow the light' }).click();
     await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'When were you born?' })).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Choose a day' })).toBeHidden();
     await expect(page.getByRole('navigation', { name: 'Map controls' })).toBeHidden();
-    expect(await page.evaluate(() => localStorage.getItem('lightrek-moments'))).toBe('[{"label":"You were born","date":"2002-03-14"}]');
+    expect(await page.evaluate(() => localStorage.getItem('lightrek-moments'))).toBe('[{"label":"Your day","date":"2002-03-14"}]');
     await page.waitForTimeout(3000);
 
     // Skip, then every scale.
@@ -69,7 +93,7 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
     const bar = page.getByRole('navigation', { name: 'Map controls' });
     await expect(bar).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Your light has passed 161 stars' })).toBeVisible();
-    for (const l of ['earth', 'solar', 'stars', 'galaxy']) {
+    for (const l of ['earth', 'solar', 'stars', 'universe', 'galaxy']) {
       await bar.locator(`[data-level="${l}"]`).click();
       await expect(bar.locator(`[data-level="${l}"]`)).toHaveAttribute('aria-pressed', 'true');
       await page.waitForTimeout(1200);
@@ -85,7 +109,7 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
     const lookBack = page.getByRole('region', { name: 'Looking back at Earth from Vega' });
     await expect(lookBack).toBeVisible();
     await expect(lookBack.getByRole('heading')).toHaveText('From Vega, Earth tonight looks as it did in November 2001.');
-    await expect(lookBack).toContainText('You won’t be born for another 3 months.');
+    await expect(lookBack).toContainText('Your light won’t leave for another 3 months.');
     await page.waitForTimeout(2500);
 
     // Another star from the look-back, then back to the whole map.
@@ -128,7 +152,64 @@ for (const size of SIZES.filter((s) => s.name !== '820')) {
     await expect(page.getByRole('heading', { name: 'Moments and stars' })).toBeHidden();
     await page.waitForTimeout(800);
 
+    // The wordmark goes home, and the question starts from the day already followed.
+    await page.getByRole('button', { name: 'Lightrek, home' }).click();
+    await expect(page.getByRole('heading', { name: 'Lightrek', exact: true })).toBeVisible();
+    await expect(bar).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Begin' })).toBeFocused();
+    await page.getByRole('button', { name: 'Begin' }).click();
+    await expect(page.getByRole('group', { name: 'The day' }).getByText('14 March 2002', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Lightrek, home' }).click();
+    await expect(page.getByRole('heading', { name: 'Lightrek', exact: true })).toBeVisible();
+    await page.waitForTimeout(800);
+
     expect(log, 'no console errors or warnings').toEqual([]);
     await context.close();
   });
 }
+
+// A day long before records: counted back in years, followed out of the Milky Way, and left among the galaxies.
+test('a day millions of years ago goes out among the galaxies', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const log = listen(page);
+  await page.clock.setFixedTime(NOW);
+  await page.goto(SITE);
+  await page.getByRole('button', { name: 'Begin' }).click();
+
+  // Before the year 1000, the date asks to be counted back instead.
+  await page.getByLabel('Day', { exact: true }).click();
+  await page.keyboard.type('01010999');
+  await page.getByRole('button', { name: 'Follow the light' }).click();
+  await expect(page.getByText('Before the year 1000, count back in years ago instead.')).toBeVisible();
+  await page.getByRole('button', { name: 'Years ago', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Years ago', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('How many').fill('201');
+  await page.getByLabel('Of').selectOption({ label: 'million years' });
+  // Read back in words under the fields (the idea's chip says the same).
+  await expect(page.getByRole('group', { name: 'The day' }).getByText('201 million years ago', { exact: true })).toBeVisible();
+  await page.getByLabel('What happened?').fill('The Jurassic period');
+  await expect(page.getByText(/^The Jurassic began about 201 million years ago/)).toBeVisible();
+
+  // An idea from deep time brings its own count.
+  await page.getByRole('button', { name: /The formation of Earth/ }).click();
+  await expect(page.getByLabel('How many')).toHaveValue('4.54');
+  await page.getByRole('button', { name: /The Jurassic period/ }).click();
+  await expect(page.getByLabel('How many')).toHaveValue('201');
+
+  await page.getByRole('button', { name: 'Follow the light' }).click();
+  expect(await page.evaluate(() => localStorage.getItem('lightrek-moments'))).toBe('[{"label":"The Jurassic period","date":"201000000 years ago"}]');
+  await expect(page.getByRole('heading', { name: 'Your light leaves Earth' })).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(2000);
+  await page.getByRole('button', { name: 'Skip' }).click();
+
+  // It settles where the light is: among the galaxies, with the last thing it passed.
+  const bar = page.getByRole('navigation', { name: 'Map controls' });
+  await expect(bar.locator('[data-level="universe"]')).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Your light is 202 million light-years out' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('It has passed the Hydra Cluster, about 190 million light-years from Earth.', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1500);
+
+  expect(log, 'no console errors or warnings').toEqual([]);
+  await context.close();
+});

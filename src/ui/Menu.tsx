@@ -1,7 +1,7 @@
 // The panel's first view: time (where the bar has no room for it), the moments, finding a star, and
 // what's real.
 import type { ReactNode } from 'react';
-import { longDate } from '@/astro/dates';
+import { dayText } from '@/astro/dates';
 import { MAX_MOMENTS, MOMENT_COLOURS } from '@/astro/units';
 import { Time } from './Bar';
 import { useApp } from './context';
@@ -12,7 +12,7 @@ import { useStore } from './useStore';
 const KEYS = [
   ['Arrows', 'Turn the map'],
   ['+ and −', 'Zoom in and out'],
-  ['1 to 4', 'Earth, Planets, Stars, Milky Way'],
+  ['1 to 5', 'Earth, Planets, Stars, Milky Way, Universe'],
   ['Space', 'Start or skip the trip'],
   ['Esc', 'Close this, or step off a star'],
 ] as const;
@@ -53,7 +53,7 @@ export function Menu() {
                 <Dot colour={MOMENT_COLOURS[i]!} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{m.label}</span>
-                  <span className="block text-small text-soft">{longDate(m.date)}</span>
+                  <span className="block text-small text-soft">{dayText(m.date)}</span>
                 </span>
                 <span className="text-small text-soft">Change</span>
               </button>

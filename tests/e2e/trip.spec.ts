@@ -38,7 +38,7 @@ async function still(page: Page, what: keyof Info = 'th'): Promise<Info> {
   return info(page);
 }
 
-/** Open the site, enter the sample birthday and set off. */
+/** Open the site, enter the sample day and set off. */
 async function setOff(browser: Browser, width: number, height: number) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -59,9 +59,10 @@ async function setOff(browser: Browser, width: number, height: number) {
   await page.goto(`${BASE}?debug`);
   await expect(page.locator('#sky[data-ready]')).toBeVisible({ timeout: 60_000 });
   await page.waitForFunction(() => (window as unknown as { __tex?: number }).__tex === 1, null, { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Begin' }).click();
   await page.getByLabel('Day', { exact: true }).click();
   await page.keyboard.type('14032002');
-  await page.getByRole('button', { name: 'Follow my light' }).click();
+  await page.getByRole('button', { name: 'Follow the light' }).click();
   await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible();
   return { context, page, log };
 }
@@ -141,8 +142,10 @@ test('the whole trip plays, reads well, and ends by itself', async ({ browser })
   // The fades overlap a little, and the two captions are never both strong.
   expect(Math.max(...trip.map((r) => Math.min(r.up, r.down)))).toBeLessThan(0.6);
   expect(trip.some((r) => r.up > 0.05 && r.up < 0.95)).toBe(true);
-  // The age counts up to 24 without going back, once the captions reach the stars.
-  const ages = trip.map((r) => r.age).filter(Boolean).map((a) => Number(a.replace('You’re ', '')));
+  // The years count up to 24 without going back, once the captions reach the stars: "1 year later", then "2 years later".
+  const counted = trip.map((r) => r.age).filter(Boolean);
+  for (const a of counted) expect(a).toMatch(/^(1 year|\d+ years) later$/);
+  const ages = counted.map((a) => parseInt(a, 10));
   expect(ages[0]).toBeLessThan(7);
   expect(trip.find((r) => r.age)!.head).toBe('Past Proxima Centauri');
   expect(ages.at(-1)).toBe(24);
@@ -223,7 +226,9 @@ test('sound is off until asked for, then plays with the trip and is remembered',
   await page.reload();
   await expect(page.locator('#sky[data-ready]')).toBeVisible({ timeout: 60_000 });
   expect(await audio(), 'nothing plays before a click').toEqual([]);
-  await page.getByRole('button', { name: 'Follow my light' }).click();
+  await page.getByRole('button', { name: 'Begin' }).click();
+  expect(await audio(), 'nor on the way to the question').toEqual([]);
+  await page.getByRole('button', { name: 'Follow the light' }).click();
   await expect(page.getByRole('button', { name: 'Sound' })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(audio).toEqual(['running']);
   expect(log, 'no console errors or warnings').toEqual([]);

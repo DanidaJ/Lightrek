@@ -47,9 +47,12 @@ for (const size of sizes) {
       const page = await context.newPage();
       const log = listen(page);
       await openHeld(page, `${BASE}?debug`, null);
-      await expect(page.getByRole('heading', { name: 'When were you born?' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Lightrek', exact: true })).toBeVisible();
+      await shot(page, size.name, 'home');
+      await page.getByRole('button', { name: 'Begin' }).click();
+      await expect(page.getByRole('heading', { name: 'Choose a day' })).toBeVisible();
       await shot(page, size.name, 'opening');
-      await page.getByLabel('Day').click();
+      await page.getByLabel('Day', { exact: true }).click();
       await page.keyboard.type('14032002');
       await expect(page.getByText('14 March 2002')).toBeVisible();
       await shot(page, size.name, 'opening-typed');
@@ -57,14 +60,15 @@ for (const size of sizes) {
       await context.close();
     }
 
-    // Loading: Earth held back, with a birthday already entered.
+    // Loading: Earth held back, with a day already entered.
     {
       const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
       const page = await context.newPage();
       await page.clock.setFixedTime(NOW);
       await page.route('**/earth-a-2k.ktx2', () => {});
       await page.goto(BASE);
-      await page.getByLabel('Day').click();
+      await page.getByRole('button', { name: 'Begin' }).click();
+      await page.getByLabel('Day', { exact: true }).click();
       await page.keyboard.type('14032002');
       await page.keyboard.press('Enter');
       await expect(page.getByRole('button', { name: /Loading the stars\s*6\d%/ })).toBeVisible();
@@ -99,11 +103,12 @@ for (const size of sizes) {
       await page.locator('img.still').evaluate((i: HTMLImageElement) => i.decode());
       await still(page);
       writeFileSync(new URL(`${size.name}/no-webgl.png`, OUT), await page.screenshot({ type: 'png' }));
-      await page.getByLabel('Day').click();
+      await page.getByRole('button', { name: 'Begin' }).click();
+      await page.getByLabel('Day', { exact: true }).click();
       await page.keyboard.type('14032002');
       await page.keyboard.press('Enter');
       await expect(page.getByRole('heading', { name: 'Your light has passed 161 stars' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'When were you born?' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Choose a day' })).toHaveCount(0);
       await still(page);
       writeFileSync(new URL(`${size.name}/no-webgl-words.png`, OUT), await page.screenshot({ type: 'png' }));
       await context.close();

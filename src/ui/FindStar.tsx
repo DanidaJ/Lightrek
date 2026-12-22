@@ -1,7 +1,7 @@
-// A searchable list of every named star, nearest first, with its distance and whether the birthday's
-// light has reached it yet. Choosing one stands on it and looks back at Earth.
+// A searchable list of every named star, nearest first, with its distance and whether the first
+// moment's light has reached it yet. Choosing one stands on it and looks back at Earth.
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
-import { dateTime } from '@/astro/dates';
+import { momentTime } from '@/astro/dates';
 import { arrival } from '@/astro/lookback';
 import { MOMENT_COLOURS } from '@/astro/units';
 import { useApp } from './context';
@@ -38,7 +38,7 @@ export function FindStar({ autoFocus }: { autoFocus: boolean }) {
   const [now] = useState(() => Date.now());
 
   const rows = useMemo<Row[]>(() => {
-    const b = birth ? dateTime(birth) : now;
+    const b = birth ? momentTime(birth, now) : now;
     return stars.map((s) => ({ ...s, ...arrival(s.d, b, now), key: fold(s.name) }));
   }, [stars, birth, now]);
   const hits = useMemo(() => search(rows, query), [rows, query]);

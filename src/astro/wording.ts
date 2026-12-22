@@ -20,9 +20,31 @@ export const plural = (n: number, word: string): string =>
 
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** A span of years in words: "3 years", "3 months", "a few weeks". Sign is ignored. */
+/** Millions and billions to three figures, the way they're said: "66 million", "201 million", "4.54 billion". */
+export function said(n: number): string {
+  const [size, name] = n >= 1e9 ? [1e9, 'billion'] : [1e6, 'million'];
+  return `${Number((n / size).toPrecision(3))} ${name}`;
+}
+
+/** A number of years in words: "1 year", "4,600 years", "300,000 years", "66 million years". */
+export function bigYears(years: number): string {
+  const n = Math.round(Math.abs(years));
+  return n < 1e6 ? plural(n, 'year') : said(n) + ' years';
+}
+
+/** A distance's number: "4.2", "960.3", "26,700", "2.45 million". Three figures from a thousand up. */
+export function farness(r: number): string {
+  if (r < 1000) return r.toFixed(1);
+  return r < 1e6 ? nf(Number(r.toPrecision(3))) : said(r);
+}
+
+/** A distance in light-years: "4.2 light-years", "26,700 light-years", "5.39 billion light-years". */
+export const lightYears = (r: number): string => (r < 0.1 ? 'less than a tenth of a light-year' : farness(r) + ' light-years');
+
+/** A span of years in words: "3 years", "3 months", "a few weeks", "66 million years". Sign is ignored. */
 export function span(years: number): string {
   const y = Math.abs(years);
+  if (y >= 1e6) return bigYears(y);
   if (y >= 1) return plural(y, 'year');
   const m = Math.floor(y * 12);
   return m >= 1 ? plural(m, 'month') : 'a few weeks';

@@ -1,10 +1,21 @@
 import { Vector3 } from 'three';
 import { GC } from '@/astro/frames';
-import type { Level } from '@/astro/headline';
+import { MILKY_WAY } from '@/astro/beyond';
+import { UNIVERSE_D, type Level } from '@/astro/headline';
 import { lg, mix, ss } from '@/astro/math';
 import { AU, RE } from '@/astro/units';
 import { EARTH_ROOM, fitDistance } from '@/space';
 import { V, v3, type World } from './world';
+
+/**
+ * The stars view frames the light, but comes no further out than this (light-years from the camera's target):
+ * short of where the view starts turning towards the galaxy's centre, and of the Milky Way's scale.
+ */
+export const STARS_D = 5000;
+/** Light still in the Milky Way: the universe view shows this far round (light-years), the galaxies near us out past the Coma Cluster. */
+const LOCAL = 4e8;
+/** Light that has left it is framed, but from no nearer than this, so the view is still the universe's (see `levelAt`). */
+const UNIVERSE_NEAR = UNIVERSE_D * 1.6;
 
 /** Where the camera looks: a target, a distance in light-years, and two angles. */
 export type View = { base: Vector3; D: number; th: number; ph: number };
@@ -13,6 +24,16 @@ type Flight = {
   /** Carry on if someone turns the camera meanwhile, leaving the angle to them. */
   steady: boolean;
   turned: boolean;
+  /** Only the angle moves: the distance and target are left to whatever else is framing the view. */
+  turnOnly?: boolean;
+};
+
+/** The shorter way round from angle a to angle b. */
+const turnBy = (a: number, b: number): number => {
+  let d = (b - a) % (2 * Math.PI);
+  if (d > Math.PI) d -= 2 * Math.PI;
+  if (d < -Math.PI) d += 2 * Math.PI;
+  return d;
 };
 
 /** How far along a flight is, eased at both ends: smootherstep. */
@@ -76,8 +97,10 @@ export class CameraRig {
   levelD(l: Level): number {
     if (l === 'earth') return this.fit(RE) * EARTH_ROOM;
     if (l === 'solar') return this.fit(31 * AU);
-    if (l === 'stars') return this.fit(this.w.maxR());
-    return this.fit(50000);
+    if (l === 'stars') return Math.min(this.fit(this.w.maxR()), STARS_D);
+    if (l === 'galaxy') return this.fit(50000);
+    const r = this.w.maxR();
+    return r > MILKY_WAY.edge ? Math.max(this.fit(r * 1.05), UNIVERSE_NEAR) : this.fit(LOCAL);
   }
 
   /** Recompute the scale and put the camera on its unit sphere. */
@@ -222,9 +245,7 @@ export class CameraRig {
   go(to: { base: Vector3; D: number; th: number; ph?: number }, ms?: number, steady = false): void {
     this.drop();
     const a: View = { ...this.view, base: this.view.base.clone() };
-    let dth = (to.th - a.th) % (2 * Math.PI);
-    if (dth > Math.PI) dth -= 2 * Math.PI;
-    if (dth < -Math.PI) dth += 2 * Math.PI;
+    const dth = turnBy(a.th, to.th);
     const dest: View = { ph: a.ph, ...to };
     if (this.calm) {
       this.onCut?.();
@@ -232,6 +253,20 @@ export class CameraRig {
       return;
     }
     this.fly = { t0: performance.now(), ms: ms || 1500 + 330 * Math.abs(lg(dest.D / a.D)), a, to: dest, dth, way: a.base.distanceTo(dest.base), steady, turned: false };
+  }
+
+  /** Swing round to new angles, leaving the distance and target alone. Turning the camera meanwhile stops it there. */
+  swing(to: { th: number; ph: number }, ms: number): void {
+    this.drop();
+    const a: View = { ...this.view, base: this.view.base.clone() };
+    const dth = turnBy(a.th, to.th);
+    if (this.calm) {
+      this.onCut?.();
+      this.view.th = a.th + dth;
+      this.view.ph = to.ph;
+      return;
+    }
+    this.fly = { t0: performance.now(), ms, a, to: { ...a, ph: to.ph }, dth, way: 0, steady: false, turned: false, turnOnly: true };
   }
 
   /** The trip's pull-back to the galaxy: a flight that starts after a pause. */
@@ -252,8 +287,10 @@ export class CameraRig {
     const k = Math.max(0, Math.min(1, (now - f.t0) / f.ms));
     const e = glide(k);
     const v = this.view;
-    v.base.lerpVectors(f.a.base, f.to.base, e);
-    v.D = Math.max(f.a.D * (f.to.D / f.a.D) ** e, Math.min(e, 1 - e) * f.way * 0.6);
+    if (!f.turnOnly) {
+      v.base.lerpVectors(f.a.base, f.to.base, e);
+      v.D = Math.max(f.a.D * (f.to.D / f.a.D) ** e, Math.min(e, 1 - e) * f.way * 0.6);
+    }
     if (!f.turned) {
       v.th = f.a.th + f.dth * e;
       v.ph = mix(f.a.ph, f.to.ph, e);
@@ -267,7 +304,8 @@ export class CameraRig {
     if (!f) return;
     this.fly = null;
     const { th, ph } = this.view;
-    Object.assign(this.view, f.to, { base: f.to.base.clone(), th: f.a.th + f.dth }, f.turned && { th, ph });
+    if (f.turnOnly) Object.assign(this.view, { th: f.a.th + f.dth, ph: f.to.ph }, f.turned && { th, ph });
+    else Object.assign(this.view, f.to, { base: f.to.base.clone(), th: f.a.th + f.dth }, f.turned && { th, ph });
   }
 
   /** Set where the map should be centred. On a new screen size it jumps; otherwise it eases there. */

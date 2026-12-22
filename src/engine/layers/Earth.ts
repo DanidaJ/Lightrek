@@ -5,6 +5,9 @@ import { AIR_FRAG, AIR_VERT, CLOUD_FRAG, EARTH_FRAG, WORLD_VERT } from '../shade
 import { solid } from '../textures';
 import { ORIGIN, V, type World } from '../world';
 
+/** Cities lit by electricity: none before about 1880, most of today's lights by about 1960. */
+const LIT = [Date.UTC(1880, 0, 1), Date.UTC(1960, 0, 1)] as const;
+
 /** The atmosphere's scale height in Earth radii: exaggerated about sixfold so the limb reads on screen. */
 const AIR_H = 0.0075;
 /** Height of the cloud layer, likewise exaggerated so its shadow shows near the terminator. */
@@ -70,8 +73,8 @@ export class Earth {
     this.air.scale.setScalar(er);
     this.u.drift.value = w.cloudDrift;
     this.u.sO.value.copy(w.sunD).applyAxisAngle(UP, -w.turn);
-    // Seen from afar Earth is a pale blue dot; the city lights fade as it shrinks.
-    this.u.uLights.value = 2.4 * ss(0.004, 0.02, close);
+    // Seen from afar Earth is a pale blue dot; the city lights fade as it shrinks. Before electric light there were none.
+    this.u.uLights.value = 2.4 * ss(0.004, 0.02, close) * ss(LIT[0], LIT[1], w.t);
     this.airU.uC.value.copy(this.surface.position);
     this.airU.uR.value = er;
   }

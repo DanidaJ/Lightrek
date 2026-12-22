@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateProblem, fromDate, localeOrder, monthNumber, parseDate, toDate } from './dateEntry';
+import { agoProblem, agoYears, dateProblem, fromDate, localeOrder, monthNumber, parseDate, toAgo, toDate } from './dateEntry';
 import { FROZEN_NOW } from './fixtures';
 
 describe('date entry', () => {
@@ -46,8 +46,23 @@ describe('date entry', () => {
     expect(dateProblem({ d: '14', m: '3', y: '02' }, FROZEN_NOW)).toMatch(/in full/);
     expect(dateProblem({ d: '14', m: '13', y: '2002' }, FROZEN_NOW)).toMatch(/1 to 12/);
     expect(dateProblem({ d: '31', m: '4', y: '2002' }, FROZEN_NOW)).toMatch(/doesn’t exist/);
-    expect(dateProblem({ d: '1', m: '1', y: '1900' }, FROZEN_NOW)).toMatch(/1916/);
+    expect(dateProblem({ d: '1', m: '1', y: '1900' }, FROZEN_NOW)).toBeNull();
+    expect(dateProblem({ d: '14', m: '10', y: '1066' }, FROZEN_NOW)).toBeNull();
+    expect(dateProblem({ d: '1', m: '1', y: '0999' }, FROZEN_NOW)).toMatch(/years ago/);
     expect(dateProblem({ d: '1', m: '1', y: '2027' }, FROZEN_NOW)).toMatch(/still to come/);
     expect(dateProblem({ d: '14', m: '3', y: '2002' }, FROZEN_NOW)).toBeNull();
+  });
+
+  it('reads how long ago, in years, thousands, millions or billions', () => {
+    expect(agoYears({ n: '300', unit: 'thousand' })).toBe(300_000);
+    expect(agoYears({ n: '4.54', unit: 'billion' })).toBe(4_540_000_000);
+    expect(agoYears({ n: '4,600', unit: 'years' })).toBe(4600);
+    expect(agoYears({ n: 'lots', unit: 'years' })).toBeNull();
+    expect(toAgo(201_000_000)).toEqual({ n: '201', unit: 'million' });
+    expect(toAgo(4_540_000_000)).toEqual({ n: '4.54', unit: 'billion' });
+    expect(toAgo(4600)).toEqual({ n: '4600', unit: 'years' });
+    expect(agoProblem({ n: '', unit: 'million' })).toMatch(/how long ago/);
+    expect(agoProblem({ n: '5', unit: 'billion' })).toMatch(/4.54 billion years old/);
+    expect(agoProblem({ n: '4.54', unit: 'billion' })).toBeNull();
   });
 });

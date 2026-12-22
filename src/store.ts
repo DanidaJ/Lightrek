@@ -10,8 +10,11 @@ export type Panel = 'menu' | 'find' | 'star' | 'edit' | 'words' | 'about' | null
 export type AppState = {
   /** 'lost': the browser took the graphics away and hasn't given them back. */
   status: 'loading' | 'ready' | 'failed' | 'no-webgl' | 'lost';
-  /** The first screen: Earth turning and one question. Ends when the trip starts. */
-  opening: boolean;
+  /**
+   * Before the trip, with Earth turning: 'home' says what this is and offers one way in; 'ask' asks for
+   * the day to follow. False once the trip has started.
+   */
+  opening: false | 'home' | 'ask';
   moments: Moment[];
   panel: Panel;
   /** Which moment the edit view is for; equal to moments.length when adding one. */

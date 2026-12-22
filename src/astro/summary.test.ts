@@ -33,14 +33,14 @@ Still ahead
 The next named star is Vega, 25.0 light-years from Earth. Your light gets there around March 2027.
 
 Looking back at Earth
-From Altair, Earth tonight looks as it did in March 2010. You’re 8.
-From Vega, Earth tonight looks as it did in November 2001. You won’t be born for another 3 months.
+From Altair, Earth tonight looks as it did in March 2010. Your light left 8 years before that.
+From Vega, Earth tonight looks as it did in November 2001. Your light won’t leave for another 3 months.
 
 Your other moments
 The day you met, 3 August 2019: 7.4 light-years out, past 3 stars
 
 The whole galaxy
-The Milky Way is about 100,000 light-years across. Since you were born, your light has filled a bubble 50 light-years wide.
+The Milky Way is about 100,000 light-years across. So far, your light has filled a bubble 50 light-years wide.
 Distances to stars are measured, not exact, so the dates among them are approximate.`);
   });
 

@@ -143,6 +143,37 @@ void main(){
 }
 `;
 
+// ---- beyond the Milky Way: galaxies as soft points, each as large as it really is once it's near enough
+export const COSMOS_VERT = /* glsl */ `
+attribute vec3 col;attribute float sz;
+uniform vec3 uT;uniform float uI,uP,uA,uS;
+varying vec3 c;varying float a;
+void main(){
+  ${PLACE}
+  c=col;a=uA;
+  gl_PointSize=clamp(sz*uI/dn*uS,1.15,7.)*uP;
+}
+`;
+
+/** The edge of the observable universe: a glow only where it's seen edge on, so from inside it there's nothing over the view. */
+export const EDGE_VERT = /* glsl */ `
+varying vec3 n,v;
+void main(){
+  vec4 w=modelMatrix*vec4(position,1.);
+  n=normalize(mat3(modelMatrix)*normal);v=normalize(cameraPosition-w.xyz);
+  gl_Position=projectionMatrix*viewMatrix*w;
+}
+`;
+export const EDGE_FRAG = /* glsl */ `
+uniform vec3 c;uniform float o;
+varying vec3 n,v;
+void main(){
+  float f=1.-abs(dot(normalize(n),normalize(v)));
+  gl_FragColor=vec4(c*o*pow(f,4.),1.);
+  ${OUT}
+}
+`;
+
 /**
  * The Milky Way as a volume, ray-marched at reduced resolution in galactic kpc (the Sun at (0, 8.2, 0)).
  * The face-on map gives the disc's light (RGB, linear ×EMAX) and its dust (A); the bulge and bar are

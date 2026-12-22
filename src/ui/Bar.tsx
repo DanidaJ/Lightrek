@@ -9,13 +9,14 @@ import { Button, IconButton } from './kit';
 import { DURATION, EASE_OUT, TRAVEL } from './tokens';
 import { useStore } from './useStore';
 
-const NAMES: Record<Level, string> = { earth: 'Earth', solar: 'Planets', stars: 'Stars', galaxy: 'Milky Way' };
+const NAMES: Record<Level, string> = { earth: 'Earth', solar: 'Planets', stars: 'Stars', galaxy: 'Milky Way', universe: 'Universe' };
 /** How far the arrow and page keys move the time slider, of its 1000: about a month, and about a year. */
 const SLIDE: Record<string, number> = { ArrowLeft: -2, ArrowDown: -2, ArrowRight: 2, ArrowUp: 2, PageDown: -20, PageUp: 20 };
 
 export function Scales({ className = '' }: { className?: string }) {
   const { store, engine } = useApp();
   const level = useStore(store, (s) => s.level);
+  // Five scales and the menu share one row on a phone: snug padding, and on the narrowest, smaller type.
   return (
     <div role="group" aria-label="How far out you are" className={`flex ${className}`}>
       {LEVELS.map((l, i) => (
@@ -26,7 +27,7 @@ export function Scales({ className = '' }: { className?: string }) {
           aria-pressed={level === l}
           aria-keyshortcuts={String(i + 1)}
           onClick={() => engine.current?.goLevel(l)}
-          className="min-h-tap flex-1 cursor-pointer rounded-control px-2.5 text-small whitespace-nowrap text-soft transition-colors duration-quick ease-out hover:text-ink aria-pressed:bg-raised aria-pressed:font-semibold aria-pressed:text-ink tab:px-3.5 tab:text-body"
+          className="min-h-tap flex-1 cursor-pointer rounded-control px-1 text-small whitespace-nowrap text-soft transition-colors duration-quick ease-out hover:text-ink aria-pressed:bg-raised aria-pressed:font-semibold aria-pressed:text-ink max-[22.5rem]:px-0 max-[22.5rem]:text-caption tab:px-3.5 tab:text-body"
         >
           {NAMES[l]}
         </button>
@@ -112,7 +113,7 @@ export function Bar({ panelOpen }: { panelOpen: boolean }) {
             aria-expanded={panelOpen}
             data-opener
             onClick={() => store.set({ panel: store.get().panel ? null : 'menu' })}
-            className="inline-flex min-h-tap shrink-0 cursor-pointer items-center gap-2 rounded-control px-3 text-soft transition-colors duration-quick ease-out hover:bg-raised hover:text-ink aria-expanded:bg-raised aria-expanded:text-ink"
+            className="inline-flex min-h-tap shrink-0 cursor-pointer items-center gap-2 rounded-control px-2.5 text-soft tab:px-3 transition-colors duration-quick ease-out hover:bg-raised hover:text-ink aria-expanded:bg-raised aria-expanded:text-ink"
           >
             <MenuIcon />
             <span className="sr-only desk:not-sr-only">Moments and stars</span>

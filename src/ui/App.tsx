@@ -1,7 +1,8 @@
 'use client';
 
 // The page: the map's canvas and labels, and an interface that changes with what's happening.
-//   opening    Earth turning, one question, one date field, one button
+//   home       Earth turning, what this is, and Begin
+//   ask        Earth moved aside for the question: which day, with ideas for one
 //   trip       the caption and Skip, nothing else
 //   map        the caption, one compact bar, and a panel (side panel on desktops, bottom sheet below)
 //   look-back  standing on a star: the sentence set large, with the map
@@ -21,17 +22,17 @@ import { Caption, Skip } from './Caption';
 import { AppContext, useMedia, type App as AppApi } from './context';
 import { Loading } from './Loading';
 import { Lost } from './Lost';
-import { Opening } from './Opening';
+import { Ask, Home, OpeningMark } from './Opening';
 import { Panel, closePanel } from './Panel';
 import { LookBack } from './Star';
 import { Still } from './Still';
-import { DESK, TAB } from './tokens';
+import { DESK, MOUSE, TAB } from './tokens';
 import { useStore } from './useStore';
 import { WordsPage } from './Words';
 
 const INITIAL: AppState = {
   status: 'loading',
-  opening: true,
+  opening: 'home',
   moments: [],
   panel: null,
   editing: 0,
@@ -49,7 +50,7 @@ export function App() {
   const live = useMemo(() => new Live(), []);
   const sound = useMemo(() => new Sound(), []);
   const engine = useRef<Engine | null>(null);
-  /** A birthday entered before the map finished loading, to start with once it has. */
+  /** A day entered before the map finished loading, to start with once it has. */
   const queued = useRef<Moment[] | null>(null);
   const first = useRef<First | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -65,15 +66,20 @@ export function App() {
         store.set({ sound: on });
         sound.set(on);
       },
-      begin(date) {
+      begin({ date, label }) {
         sound.wake(); // browsers only let a page make sound from a click or a key press
         const now = store.get().moments;
-        const moments = now.length ? [{ ...now[0]!, date }, ...now.slice(1)] : [{ label: 'You were born', date }];
+        // A photo already sent out with the first moment stays with it.
+        const moments = [{ ...now[0], date, label }, ...now.slice(1)];
         store.set({ moments });
         save(moments);
         if (engine.current) engine.current.begin(moments);
         else if (store.get().status === 'no-webgl') store.set({ opening: false });
         else queued.current = moments;
+      },
+      home() {
+        if (engine.current) engine.current.goHome();
+        else store.set({ opening: 'home', panel: null, star: null });
       },
     }),
     [store, live, sound],
@@ -100,6 +106,8 @@ export function App() {
           if (abort.signal.aborted) return e.dispose();
           made = e;
           engine.current = e;
+          const o = store.get().opening;
+          if (o) e.setOpening(o);
           if (queued.current) e.begin(queued.current);
           queued.current = null;
         },
@@ -107,8 +115,8 @@ export function App() {
           if (abort.signal.aborted) return;
           const { NoWebGLError } = await import('@/engine/Engine');
           const nogl = err instanceof NoWebGLError;
-          // A birthday already entered goes straight on to its story in words.
-          store.set(nogl ? { status: 'no-webgl', opening: !queued.current } : { status: 'failed' });
+          // A day already entered goes straight on to its story in words; otherwise the opening carries on.
+          store.set(!nogl ? { status: 'failed' } : queued.current ? { status: 'no-webgl', opening: false } : { status: 'no-webgl' });
           if (!nogl) console.error(err);
         },
       );
@@ -137,17 +145,24 @@ export function App() {
   // On phones an open sheet and the caption together would leave the map a sliver; the sheet wins.
   const caption = drawn && !opening && !visiting && (tab || !panelShown);
 
-  // Escape skips the trip, closes the panel, then steps off a star.
+  // The map swings round to each opening screen's view. In an effect, so the screen's layout is in and
+  // Earth's place in it known.
+  useEffect(() => {
+    if (opening) engine.current?.setOpening(opening);
+  }, [opening]);
+
+  // Escape skips the trip, closes the panel, then steps off a star. Before the trip, it goes back home.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (trip) engine.current?.endTrip();
+      if (opening === 'ask') store.set({ opening: 'home' });
+      else if (trip) engine.current?.endTrip();
       else if (panelShown) closePanel(app, visiting);
       else if (visiting) engine.current?.shut();
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
-  }, [app, trip, panelShown, visiting]);
+  }, [app, store, opening, trip, panelShown, visiting]);
 
   // The map's keys work from anywhere on the page, unless what has focus has a use for them.
   useEffect(() => {
@@ -162,6 +177,7 @@ export function App() {
       else if (act.do === 'level') !store.get().opening && map.goLevel(act.level);
       else if (store.get().trip) map.endTrip();
       else if (!store.get().opening) map.play();
+      else if (store.get().opening === 'home') store.set({ opening: 'ask' });
       else document.querySelector<HTMLFormElement>('[data-ask]')?.requestSubmit();
     };
     const up = (e: KeyboardEvent) => {
@@ -178,16 +194,23 @@ export function App() {
 
   // Controls come and go with what's happening. When the one with focus goes, focus moves to what took its
   // place, so the next Tab carries on from there rather than from the top of the page.
-  const scene = opening ? 'opening' : !drawn ? 'words' : trip ? 'trip' : visiting ? 'look-back' : 'map';
+  const scene = opening || (!drawn ? 'words' : trip ? 'trip' : visiting ? 'look-back' : 'map');
   const was = useRef({ scene, panelShown });
   useEffect(() => {
     const from = was.current;
     was.current = { scene, panelShown };
-    if (panelShown || (from.scene === 'opening' && scene === 'opening')) return; // a panel sees to itself
+    // A panel sees to itself, and nothing is taken from someone still on the same opening screen.
+    if (panelShown || (from.scene === scene && (scene === 'home' || scene === 'ask'))) return;
     const at = document.activeElement, part = at?.closest('[data-scene], [data-panel]');
     const here = document.querySelector<HTMLElement>(`[data-scene="${scene}"]`);
     if (!here || (at && at !== document.body && (!part || part === here))) return;
-    const to = from.scene === scene && from.panelShown ? here.querySelector<HTMLElement>('[data-opener]') : here.querySelector<HTMLElement>('[data-first]');
+    // With a mouse about, the question starts in its first date field so typing can begin at once. On touch
+    // screens that would throw up the keyboard over the ideas, so it starts at the heading.
+    const typing = scene === 'ask' && matchMedia(MOUSE).matches;
+    const to =
+      from.scene === scene && from.panelShown
+        ? here.querySelector<HTMLElement>('[data-opener]')
+        : here.querySelector<HTMLElement>(typing ? 'input[data-part]' : '[data-first]');
     (to ?? here).focus({ preventScroll: true });
   }, [scene, panelShown, starName, stepped]);
 
@@ -208,7 +231,7 @@ export function App() {
           aria-describedby="sky-keys"
         />
         <p id="sky-keys" hidden>
-          Arrow keys turn it, plus and minus zoom, and 1 to 4 go to Earth, the planets, the stars and the Milky Way. “Read your light in words” tells the same story as text.
+          Arrow keys turn it, plus and minus zoom, and 1 to 5 go to Earth, the planets, the stars, the Milky Way and the universe. “Read your light in words” tells the same story as text.
         </p>
         <canvas id="fade" ref={fade} width={0} height={0} aria-hidden="true" />
         <div id="tags" ref={labels} aria-hidden="true" />
@@ -217,7 +240,13 @@ export function App() {
         {!drawn && <Still />}
         {/* Says each new caption aloud in a screen reader. */}
         <p ref={live.voiceRef} role="status" className="sr-only" />
-        <AnimatePresence>{opening && <Opening key="opening" />}</AnimatePresence>
+        {/* Home names itself in its heading; the question has the wordmark, as the way back. */}
+        <AnimatePresence>{opening === 'ask' && <OpeningMark key="mark" />}</AnimatePresence>
+        {/* Both at once, not one after the other: Earth moves straight to its place for the next one. */}
+        <AnimatePresence>
+          {opening === 'home' && <Home key="home" />}
+          {opening === 'ask' && <Ask key="ask" />}
+        </AnimatePresence>
         {scene === 'words' && <WordsPage stars={stars} />}
         <AnimatePresence>{caption && <Caption key="caption" trip={trip} />}</AnimatePresence>
         <AnimatePresence>{trip && <Skip key="skip" />}</AnimatePresence>

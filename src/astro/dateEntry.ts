@@ -1,4 +1,5 @@
 // Reading a date typed or pasted as day, month and year. Pure, so the field's rules are tested.
+import { EARTH_AGE } from './cosmos';
 import { MIN_DATE, isRealDate, todayLocal } from './dates';
 
 export type Parts = { d: string; m: string; y: string };
@@ -62,7 +63,7 @@ export function parseDate(text: string, order: Order = 'dmy'): Parts | null {
 export function toDate(p: Parts): string | null {
   const d = Number(p.d), m = monthNumber(p.m), y = Number(p.y);
   if (!/^\d{1,2}$/.test(p.d.trim()) || !m || !/^\d{4}$/.test(p.y.trim())) return null;
-  const s = `${y}-${pad(m)}-${pad(d)}`;
+  const s = `${String(y).padStart(4, '0')}-${pad(m)}-${pad(d)}`;
   return isRealDate(s) ? s : null;
 }
 
@@ -79,7 +80,35 @@ export function dateProblem(p: Parts, now: number = Date.now()): string | null {
   if (!monthNumber(p.m)) return 'The month should be 1 to 12.';
   const s = toDate(p);
   if (!s) return 'That day doesn’t exist.';
-  if (s < MIN_DATE) return 'The map starts in 1916.';
+  if (s < MIN_DATE) return 'Before the year 1000, count back in years ago instead.';
   if (s > todayLocal(now)) return 'That’s still to come.';
+  return null;
+}
+
+/** How long ago, as typed: a number and what it counts. */
+export type Ago = { n: string; unit: AgoUnit };
+export type AgoUnit = 'years' | 'thousand' | 'million' | 'billion';
+export const AGO_UNITS: Readonly<Record<AgoUnit, number>> = { years: 1, thousand: 1e3, million: 1e6, billion: 1e9 };
+
+/** The years an entry means, or null if it isn't a number of them. Commas and a decimal point are fine: "4.54", "300,000". */
+export function agoYears(a: Ago): number | null {
+  const t = a.n.replace(/[,\s]/g, '');
+  if (!/^\d+(\.\d+)?$|^\.\d+$/.test(t)) return null;
+  return Math.round(Number(t) * AGO_UNITS[a.unit]);
+}
+
+/** An entry for a stored number of years, in the largest unit that keeps it a plain number. */
+export function toAgo(years: number): Ago {
+  const unit: AgoUnit = years >= 1e9 ? 'billion' : years >= 1e6 ? 'million' : years >= 1e5 ? 'thousand' : 'years';
+  return { n: String(Number((years / AGO_UNITS[unit]).toPrecision(9))), unit };
+}
+
+/** What's wrong with how long ago, in words, or null when light from then can be followed. */
+export function agoProblem(a: Ago): string | null {
+  if (!a.n.trim()) return 'Enter how long ago.';
+  const y = agoYears(a);
+  if (y === null) return 'Enter a number, like 300.';
+  if (y < 1) return 'Enter at least a year.';
+  if (y > EARTH_AGE) return 'Earth is 4.54 billion years old: no light left it before then.';
   return null;
 }

@@ -17,6 +17,6 @@ export const GAL = 3261.56;
 /** Stars closer than this are individually tracked, counted and pickable. */
 export const NEAR_LIMIT = 112.1;
 
-/** One colour of light per moment, in order. The first is always the birthday. */
+/** One colour of light per moment, in order. The first is always the day the trip follows. */
 export const MOMENT_COLOURS = ['#ff7d5c', '#8fd3ff', '#f2e86d', '#ff9ed2', '#b9f0d9'] as const;
 export const MAX_MOMENTS = MOMENT_COLOURS.length;

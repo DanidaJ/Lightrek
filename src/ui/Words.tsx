@@ -96,8 +96,8 @@ export function WordsPage({ stars }: { stars: () => Promise<ArrayBuffer> }) {
                 {story.head}
               </h1>
               <Story story={story} level="h2" />
-              <Button className="mt-6" onClick={() => store.set({ opening: true })}>
-                Try another birthday
+              <Button className="mt-6" onClick={() => store.set({ opening: 'ask' })}>
+                Try another day
               </Button>
               <p className="mt-6 text-caption text-faint">
                 This browser can’t draw the 3D map, which needs WebGL 2, so here it is in words. Star data:{' '}

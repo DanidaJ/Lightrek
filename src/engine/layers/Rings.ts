@@ -9,6 +9,8 @@ import { ORIGIN, v3, type World } from '../world';
 const STEPS: readonly [number, string, number?][] = [
   [LS, 'light-second'], [60 * LS, 'light-minute'], [3600 * LS, 'light-hour'], [86400 * LS, 'light-day'], [1 / 12, 'light-month'],
   [1, 'light-year'], [10, 'light-years', 10], [100, 'light-years', 100], [1000, 'light-years', 1000], [10000, 'light-years', 10000],
+  [1e5, 'light-years', 1e5], [1e6, 'light-years', 1e6], [1e7, 'light-years', 1e7], [1e8, 'light-years', 1e8], [1e9, 'light-years', 1e9],
+  [1e10, 'light-years', 1e10],
 ];
 
 export type Ring = { l: Mesh<BufferGeometry, ShaderMaterial>; s: number; n: string; k?: number; op: number };

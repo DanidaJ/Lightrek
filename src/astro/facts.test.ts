@@ -41,10 +41,15 @@ describe('birthday 14 March 2002', () => {
   });
 
   it('computes the passing order from the date', () => {
-    expect(marks.map((m) => m.n)).toEqual([
+    expect(marks.filter((m) => m.r < 1e4).map((m) => m.n)).toEqual([
       'the Moon', 'the Sun', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Voyager 1', 'the edge of the Oort cloud',
       'Proxima Centauri', 'Sirius', 'Procyon', 'Altair', 'Vega', 'Arcturus', 'Capella', 'Aldebaran', 'Regulus',
     ]);
+    // Then, far beyond where this light has got, the galaxies and clusters, nearest first.
+    const beyond = marks.filter((m) => m.r >= 1e4);
+    expect(beyond[0]!.n).toBe('the centre of the Milky Way');
+    expect(beyond.map((m) => m.n)).toContain('the Andromeda Galaxy');
+    expect(beyond.every((m, i) => !i || m.r >= beyond[i - 1]!.r)).toBe(true);
   });
 
   it('has passed 161 stars', () => {
@@ -63,12 +68,12 @@ describe('birthday 14 March 2002', () => {
     expect(roughly(birth + vega.d * YR, vega.d)).toBe('March 2027');
   });
 
-  it('from Vega, Earth looks as it did in November 2001, 3 months before the birth', () => {
+  it('from Vega, Earth looks as it did in November 2001, 3 months before the light leaves', () => {
     const vega = named.find((s) => s.name === 'Vega')!;
-    const f = starFacts(vega, Date.now(), true, [{ label: 'You were born', date: '2002-03-14' }]);
-    expect(f.view).toBe('From Vega, Earth tonight looks as it did in November 2001. You won’t be born for another 3 months.');
+    const f = starFacts(vega, Date.now(), true, [{ label: 'Your day', date: '2002-03-14' }]);
+    expect(f.view).toBe('From Vega, Earth tonight looks as it did in November 2001. Your light won’t leave for another 3 months.');
     expect(f.seen).toBe('From Vega, Earth tonight looks as it did in November 2001.');
-    expect(f.you).toBe('You won’t be born for another 3 months.');
+    expect(f.you).toBe('Your light won’t leave for another 3 months.');
     expect(f.facts[0]!.text).toBe(': this light gets here around March 2027.');
   });
 
