@@ -1,0 +1,22 @@
+# Repo root, so every Docker version finds it.
+
+# Rebuilt inside the image
+node_modules
+.next
+out
+next-env.d.ts
+*.tsbuildinfo
+
+# Not part of the build, and large
+.git
+.github
+assets-src
+reference
+prototype
+tests
+test-results
+playwright-report
+
+# Never send these to a build
+.env*
+.DS_Store

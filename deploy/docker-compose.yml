@@ -1,0 +1,25 @@
+# → /root/lightrek/docker-compose.yml on the VPS.
+#
+# No env_file: Lightrek has no keys, no database and nothing to configure.
+
+services:
+  lightrek:
+    image: ghcr.io/danidaj/lightrek:latest
+    # nginx finds the site by this name on portfolio-net (lightrek.conf proxies
+    # to lightrek:8080). Renaming the container breaks that.
+    container_name: lightrek
+    restart: unless-stopped
+    # No ports published: only nginx, on the same network, talks to it.
+    networks:
+      - portfolio-net
+    # nginx logs every request, and one visit is about twenty. Docker keeps
+    # container logs forever unless told otherwise.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  portfolio-net:
+    external: true

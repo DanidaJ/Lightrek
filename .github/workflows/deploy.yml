@@ -1,0 +1,133 @@
+name: CI/CD Deploy Lightrek
+
+on:
+  push:
+    branches:
+      - main
+  # Lets you redeploy the current main without an empty commit.
+  workflow_dispatch:
+
+concurrency:
+  # A second push while the first is still deploying would race on the VPS.
+  group: deploy-lightrek
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/danidaj/lightrek
+  SITE: https://lightrek.danidajay.com
+
+jobs:
+  # Gate the deploy on the checks that catch a broken build before it reaches
+  # the VPS. The Docker build would catch a type error too, but only after
+  # pushing an image nobody wants.
+  #
+  # Not here: the Playwright suite. It drives a real GPU through installed
+  # Chrome, which a hosted runner doesn't have. Run `npm run e2e` locally before
+  # a visual change.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # next-env.d.ts and .next/types are generated and gitignored, so a fresh
+      # clone has neither. `typegen` writes them without paying for a full build.
+      - name: Generate route types
+        run: npx next typegen
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Runs the suite once per time zone (UTC, Colombo, Los Angeles,
+      # Kiritimati), so a chosen day can't shift with where the reader is.
+      - name: Unit tests
+        run: npm test
+
+  build-and-deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # One image: nginx serving the static export. Node only exists in the
+      # build stage.
+      #
+      # GIT_SHA is the only build arg and isn't a secret: it goes into /health
+      # so the verify step can tell this release from the one it replaces.
+      - name: Build & Push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./deploy/Dockerfile
+          push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          # `latest` is what the VPS pulls; the SHA tag is there so you can roll
+          # back by pinning it in docker-compose.yml.
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy to VPS
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd /root/lightrek
+            echo ${{ secrets.GHCR_PAT }} | docker login ghcr.io -u danidaj --password-stdin
+            docker compose pull
+            docker compose up -d
+            docker image prune -f
+
+      # A 200 alone proves nothing here: the old container serves the old site
+      # just as happily. Wait until /health reports this commit, then check that
+      # the page and the files the first frame needs came with it.
+      - name: Verify deployment
+        run: |
+          for i in $(seq 1 12); do
+            body=$(curl -fsS "$SITE/health" 2>/dev/null || true)
+            if echo "$body" | grep -q "\"version\":\"${GITHUB_SHA}\""; then
+              echo "Live after ${i} attempt(s): ${body}"
+              failed=0
+              for path in / /data/stars.bin /basis/basis_transcoder.wasm /textures/earth-a-2k.ktx2; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE$path")
+                echo "  ${path} → ${code}"
+                [ "$code" = "200" ] || failed=1
+              done
+              exit $failed
+            fi
+            echo "Attempt ${i}: ${body:-no answer} — retrying in 10s"
+            sleep 10
+          done
+          echo "/health never reported ${GITHUB_SHA}. Last answer:"
+          curl -sS "$SITE/health" || true
+          exit 1
